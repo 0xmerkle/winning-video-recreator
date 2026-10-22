@@ -133,7 +133,8 @@ describe('draft render against a fake Higgsfield', () => {
         const shotList = stubShotList(breakdown, config.product, 6);
         await writeJson(ctx, 'videos/tiktok_1/shotlist.json', { videoId: 'tiktok:1', writer: 'stub', model: null, createdAt: '', shotList });
 
-        const [manifest] = await renderStage(ctx);
+        const stateRoot = await mkdtemp(join(tmpdir(), 'wvr-state-'));
+        const [manifest] = await renderStage(ctx, { stateRoot });
         expect(manifest).toBeDefined();
         expect(existsSync(join(ctx.dir, 'videos/tiktok_1/final.mp4'))).toBe(true);
 
@@ -158,9 +159,13 @@ describe('draft render against a fake Higgsfield', () => {
         // Re-render with an unchanged shot list: the uploaded product image is reused, so every request body
         // matches and no shot is generated (or paid for) again.
         const before = submitted.length;
-        const [again] = await renderStage(ctx);
+        const [again] = await renderStage(ctx, { stateRoot });
         expect(uploads).toBe(1);
         expect(submitted.length).toBe(before);
         expect(again?.shots.filter((s) => s.status === 'cached').length).toBe(3);
+
+        // A real render is remembered for this product, so the next run skips the video.
+        const { readRecreated, recreatedKey } = await import('../src/state.js');
+        expect((await readRecreated(stateRoot))[recreatedKey('Fluentli', 'tiktok:1')]?.runId).toBe(ctx.runId);
     }, 120_000);
 });

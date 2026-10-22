@@ -32,6 +32,9 @@ Not carried over: Gemini report synthesis (Claude covers analysis and writing he
 - **Upload cache** (2026-10-21): local product images are uploaded once per run and cached in `render/uploads.json` by content hash. Before this, every render re-uploaded, got a new URL, changed every request body and paid for every shot again (cost ~$1.70 on the first Bloom run).
 - **Overlay guard** (2026-10-21): `overlayText` in `stitch.ts` skips `onScreenText` that is a caption direction ("Word-by-word captions: …") or longer than 120 characters. The shot-list schema now asks for literal overlay text only.
 - **Stage commands keep the run's config** (2026-10-21): without `-c`, a stage on an existing run reuses `runs/<id>/config.json` instead of `config/example.json`.
+- **Recreated ledger** (2026-10-22): `state/recreated.json`, keyed by product + video id, written after a real render with at least one generated or reused shot. Rank skips entries from other runs (never its own, so re-ranking a finished run keeps its selection). It lives outside `runs/` so deleting runs doesn't cause paying twice.
+- **Outlier floor** (2026-10-22): applied at selection, after ranking, because the outlier score needs the account median. With Bloom's three winners skipped and no floor, the next pick was a TikTok at 0.8x its account median.
+- **Watch** (2026-10-22): `runWatchlist` in `pipeline.ts`. The total cap is enforced between configs and by clamping each run's Higgsfield cap; the non-render services are covered by a fixed reserve rather than metered live.
 - **Cross-posts**: the same video posted to TikTok and IG is selected once (`selectDistinct`, caption fingerprint per handle).
 - **Organic only**: v0 sources are profile videos. Posts the platform marks as boosted (TikTok `isAd`, IG `paidPartnership`) are flagged in the table and can be dropped with `scrape.skipPaid`.
 

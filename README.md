@@ -58,6 +58,7 @@ npm run wvr -- recreate  [-r <runId>] [--writer claude|stub]
 npm run wvr -- render    [-r <runId>] [--mode mock|draft|final]
 npm run wvr -- all -r <runId> --from analyze         # resume a run from a stage
 npm run wvr -- summary   [-r <runId>]
+npm run wvr -- watch -w config/watchlist.example.json   # every config in a watchlist, one total cap
 npm run tl -- analyze --file <video.mp4> [--out x.json]        # TwelveLabs breakdown, shared schema
 npm run tl -- ask --file <video.mp4> --prompt "What is said in the first 3 seconds?"
 npm run check                                        # typecheck + tests
@@ -72,11 +73,23 @@ See `config/example.json` (a mobile app) and `config/example-tiktok-shop.json` (
 - `accounts`: `[{ platform: "tiktok" | "instagram", handle }]`. Pick accounts that keep winning with one format while promoting the same product as yours or a similar one.
 - `scrape`: videos per account, sorting, subtitles/transcripts, skip pinned/paid posts, per-run Apify spend cap, or `fixtures` to skip Apify.
 - `product`: name, type, description, key benefits, audience, niche, image URLs or local paths (used as Higgsfield references), brand voice, CTA, forbidden claims.
-- `ranking.weights`: views, likes, comments, shares, likeCommentRatio, shareCommentRatio, engagementRate, outlier. Also `normalizeWithin` (all | platform | account), `minViews`, `maxAgeDays`, duration limits.
+- `ranking.weights`: views, likes, comments, shares, likeCommentRatio, shareCommentRatio, engagementRate, outlier. Also `normalizeWithin` (all | platform | account), `minViews`, `maxAgeDays`, duration limits, `minOutlier` (only select videos at least this many times the account's median views) and `skipRecreated` (default true: skip videos already recreated for this product).
 - `topN`: how many top videos to recreate.
 - `analyzer`: auto | claude-frames | twelvelabs | stub. `auto` picks TwelveLabs when its key is set, because Pegasus hears the audio.
 - `render`: `mode` mock | draft | final, `model` wan-3.0 (default) | seedance-2.5 | kling-3.0-std, draft/final resolution, native audio, presenter reference, concurrency, timeouts.
 - `budget`: `maxUsdPerRun`, `maxUsdPerVideo` (Higgsfield), the fallback per-second price table, and the image price.
+
+## Tracking accounts over time
+
+`state/recreated.json` (gitignored, outside `runs/`) records every video that got a real draft or final render, per product. Later runs skip those videos at selection, so a weekly run only pays for new winners. Set `ranking.minOutlier` (3 is a good start) so a quiet week selects nothing instead of recreating ordinary videos. Mock renders are never recorded.
+
+A watchlist runs several configs (each one: tracked accounts plus the product to recreate for) under one total cap:
+
+```json
+{ "maxUsdTotal": 10, "configs": ["config/bloom-tiktok-shop.json"] }
+```
+
+`npm run wvr -- watch -w <watchlist.json>` starts a fresh run per config. Each run's Higgsfield cap is clamped to what's left of `maxUsdTotal`, after holding back $0.25 + $0.25 × topN for scraping, analysis and scripts. Once the cap is used up, the remaining configs are skipped. The report lands in `state/watch/<stamp>.md`.
 
 ## How ranking works
 

@@ -4,9 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { type Config, parseConfig } from './config.js';
+import { type Config, parseConfig, WatchlistSchema } from './config.js';
 import { hasHiggsfieldKey, hasSecret, loadEnv } from './lib/env.js';
-import { runAll, runStage, STAGES, type StageName, writeSummary } from './pipeline.js';
+import { consoleLogger } from './lib/log.js';
+import { runAll, runStage, runWatchlist, STAGES, type StageName, writeSummary } from './pipeline.js';
 import { createRun, latestRunId, openRun, readCosts, RUNS_ROOT, sumCosts } from './run.js';
 
 const HELP = `winning-video-recreator (wvr)
@@ -21,6 +22,7 @@ Commands:
   summary             Rewrite runs/<id>/summary.md
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
+  watch               Run every config in a watchlist (-w) under one total spending cap
 
 Options:
   -c, --config <path>   Config file (default: the run's saved config.json when working on an
@@ -34,6 +36,7 @@ Options:
       --top <n>         Override topN
       --fixtures <path> Scrape from a normalized fixtures file instead of Apify
       --only <videoId>  Limit analyze/recreate/render to one video id (e.g. tiktok:123)
+  -w, --watchlist <path>  Watchlist JSON for "watch": { maxUsdTotal, configs: [paths] }
   -h, --help
 `;
 
@@ -52,6 +55,7 @@ async function main(): Promise<void> {
             top: { type: 'string' },
             fixtures: { type: 'string' },
             only: { type: 'string' },
+            watchlist: { type: 'string', short: 'w' },
             help: { type: 'boolean', short: 'h', default: false },
         },
     });
@@ -67,6 +71,14 @@ async function main(): Promise<void> {
         console.log(keys.join('\n'));
         const latest = await latestRunId();
         console.log(`latest run: ${latest ?? '(none)'}`);
+        return;
+    }
+
+    if (command === 'watch') {
+        if (!values.watchlist) throw new Error('watch needs -w <watchlist.json>');
+        const watchlist = WatchlistSchema.parse(JSON.parse(await readFile(values.watchlist, 'utf8')));
+        const loadConfig = async (path: string) => applyOverrides(parseConfig(JSON.parse(await readFile(path, 'utf8'))), values);
+        console.log(`\n${await runWatchlist(watchlist, { loadConfig, log: consoleLogger })}`);
         return;
     }
 

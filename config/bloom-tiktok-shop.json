@@ -18,6 +18,7 @@
     "cta": "Tap the orange cart to grab a 12 pack",
     "forbiddenClaims": ["metabolism, weight-loss or fat-burning claims", "mood or medical claims", "anything not in the listing title"]
   },
+  "ranking": { "minOutlier": 3 },
   "topN": 3,
   "analyzer": "twelvelabs",
   "render": { "mode": "draft", "model": "wan-3.0", "draftResolution": "480p" },

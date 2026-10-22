@@ -14,6 +14,7 @@ import { HiggsfieldClient } from '../render/higgsfield.js';
 import { buildPresenterImageRequest, buildShotRequest, type ShotRefs, type ShotRequest } from '../render/models.js';
 import { stillToClip, stitch, type StitchClip } from '../render/stitch.js';
 import { addCost, readCosts, readJson, readJsonIfExists, type RunContext, safeId, sumCosts, writeJson } from '../run.js';
+import { markRecreated } from '../state.js';
 import type { RankedVideo } from '../types.js';
 
 const SOURCE_MEDIA_HOSTS = /(tiktokcdn|tiktokv|byteoversea|muscdn|cdninstagram|fbcdn|instagram\.com|tiktok\.com|api\.apify\.com)/i;
@@ -77,7 +78,7 @@ async function placeholderClip(dir: string, index: number, total: number, second
 }
 
 /** Stage 6: render each shot (mock / Higgsfield draft / Higgsfield final), stitch, burn in text. */
-export async function renderStage(ctx: RunContext, opts: { only?: string } = {}): Promise<RenderManifest[]> {
+export async function renderStage(ctx: RunContext, opts: { only?: string; stateRoot?: string } = {}): Promise<RenderManifest[]> {
     await assertFfmpeg();
     const mode = ctx.config.render.mode;
     if (mode !== 'mock' && !hasHiggsfieldKey()) {
@@ -87,7 +88,12 @@ export async function renderStage(ctx: RunContext, opts: { only?: string } = {})
     const manifests: RenderManifest[] = [];
     for (const ranked of selected) {
         if (opts.only && ranked.video.id !== opts.only) continue;
-        manifests.push(await renderOne(ctx, ranked, mode));
+        const manifest = await renderOne(ctx, ranked, mode);
+        manifests.push(manifest);
+        // Mock renders cost nothing and prove nothing, so only real renders count as "recreated".
+        if (mode !== 'mock' && manifest.shots.some((s) => s.status === 'completed' || s.status === 'cached')) {
+            await markRecreated({ videoId: ranked.video.id, product: ctx.config.product.name, runId: ctx.runId, mode, final: manifest.final }, opts.stateRoot);
+        }
     }
     return manifests;
 }

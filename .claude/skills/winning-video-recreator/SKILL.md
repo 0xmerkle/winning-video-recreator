@@ -53,6 +53,7 @@ Copy `config/bloom-tiktok-shop.json` (a worked example) to `config/<name>.json` 
 | `accounts` | the verified handles from step 2 |
 | `scrape.skipPaid` | `true` for brand accounts. Boosted posts win on paid reach (Bloom's #1 TikTok was a 7-second boosted "join our live" clip) |
 | `product` | facts and packshot from step 3 |
+| `ranking.minOutlier` | `3`, so only videos at 3x or more of the account's median get picked. Without it, once the real winners are done, the next pick can be an ordinary video (Bloom's would have been 0.8x) |
 | `topN` | 1–3 videos to recreate |
 | `analyzer` | `twelvelabs` (it hears the audio; Claude-on-frames can't) |
 | `render` | `{ "mode": "draft", "model": "wan-3.0" }` |
@@ -94,6 +95,19 @@ For each video in `runs/<runId>/videos/<id>/`:
 - **Prompt or duration changes cost money.** Each changed shot is generated again. Say the cost first.
 - **Final quality only when asked.** `--mode final` generates every shot again at 1080p (it doesn't upscale), so the takes will differ from the draft. Quote the estimate and get approval if it needs a higher cap.
 - **One video at a time:** add `--only <videoId>` to analyze, recreate or render.
+
+## Tracking accounts over time
+
+Each real render is recorded in `state/recreated.json` per product, and later runs skip those videos. To check a set of tracked accounts on a schedule, list their configs in a watchlist (see `config/watchlist.example.json`) and run:
+
+```bash
+npm run wvr -- watch -w config/<watchlist>.json
+```
+
+- Each config gets a fresh run. One total cap (`maxUsdTotal`) covers all of them, and configs are skipped once it's used up.
+- A quiet week, with nothing new above `minOutlier`, costs only the scrape (about $0.20 per config).
+- The report is written to `state/watch/<stamp>.md`. Read it, review any new `final.mp4` files (step 6), and report back as below.
+- To recreate a video again on purpose, for example after changing the product, delete its entry from `state/recreated.json` or set `ranking.skipRecreated: false`.
 
 ## Costs (API prices, October 2026)
 

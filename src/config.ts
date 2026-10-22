@@ -75,6 +75,10 @@ export const ConfigSchema = z.object({
             /** Percentiles are computed within this group before weighting. */
             normalizeWithin: z.enum(['all', 'platform', 'account']).default('platform'),
             minViews: z.number().min(0).default(0),
+            /** Only select videos with at least this many times the account's median views (0 = no floor). */
+            minOutlier: z.number().min(0).default(0),
+            /** Skip videos already recreated for this product in an earlier run (state/recreated.json). */
+            skipRecreated: z.boolean().default(true),
             maxAgeDays: z.number().positive().optional(),
             minDurationSeconds: z.number().min(0).default(3),
             maxDurationSeconds: z.number().positive().default(90),
@@ -134,6 +138,14 @@ export const ConfigSchema = z.object({
         })
         .prefault({}),
 });
+
+/** A list of configs (each: tracked accounts + the product to recreate for) run together under one spending cap. */
+export const WatchlistSchema = z.object({
+    /** Hard cap in USD for everything one `watch` run spends, across all configs and services. */
+    maxUsdTotal: z.number().positive(),
+    configs: z.array(z.string().min(1)).min(1),
+});
+export type Watchlist = z.infer<typeof WatchlistSchema>;
 
 export type Config = z.infer<typeof ConfigSchema>;
 export type ConfigInput = z.input<typeof ConfigSchema>;

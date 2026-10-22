@@ -9,6 +9,7 @@ dist/
 
 # pipeline output and media (never commit creator videos)
 runs/
+state/
 data/
 *.mp4
 *.mov

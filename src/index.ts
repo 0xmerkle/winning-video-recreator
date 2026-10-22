@@ -17,3 +17,4 @@ export { ANALYZERS, pickAnalyzer, type Analyzer } from './analyzers/index.js';
 export { ShotListSchema, type ShotList, type StoredShotList } from './recreate/schema.js';
 export { HiggsfieldClient } from './render/higgsfield.js';
 export { loadEnv } from './lib/env.js';
+export { readRecreated, markRecreated, recreatedKey, STATE_ROOT, type RecreatedEntry } from './state.js';

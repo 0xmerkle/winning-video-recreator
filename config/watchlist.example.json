@@ -1,0 +1,6 @@
+{
+  "maxUsdTotal": 10,
+  "configs": [
+    "config/bloom-tiktok-shop.json"
+  ]
+}
