@@ -1,0 +1,19 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# deps / build
+node_modules/
+dist/
+
+# pipeline output and media (never commit creator videos)
+runs/
+data/
+*.mp4
+*.mov
+*.webm
+*.m4a
+*.wav
+
+.DS_Store

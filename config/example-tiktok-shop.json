@@ -1,0 +1,24 @@
+{
+  "name": "tiktok-shop-demo",
+  "accounts": [
+    { "platform": "tiktok", "handle": "REPLACE_with_a_TikTok_Shop_affiliate_handle", "note": "Pick 2-5 accounts that keep winning with one format for a product like yours" },
+    { "platform": "instagram", "handle": "REPLACE_with_an_Instagram_handle" }
+  ],
+  "scrape": { "videosPerAccount": 40, "tiktokSorting": "latest", "skipPinned": true, "maxChargeUsdPerRun": 1 },
+  "product": {
+    "name": "AquaLite Portable Blender",
+    "type": "physical",
+    "description": "A USB-C rechargeable portable blender that crushes ice and fits in a gym bag",
+    "keyBenefits": ["Blends frozen fruit in 30 seconds", "Charges with your phone cable", "Dishwasher-safe cup"],
+    "audience": "Gym-goers and busy commuters who make smoothies",
+    "niche": "kitchen gadgets / TikTok Shop",
+    "images": ["https://example.com/images/aqualite-packshot.jpg"],
+    "brandVoice": "excited friend showing a find, fast, no fluff",
+    "cta": "Tap the orange cart to grab one",
+    "forbiddenClaims": ["medical or weight-loss claims"]
+  },
+  "topN": 3,
+  "analyzer": "auto",
+  "render": { "mode": "mock" },
+  "budget": { "maxUsdPerRun": 20, "maxUsdPerVideo": 6 }
+}

@@ -1,0 +1,40 @@
+# Build notes
+
+## What came from the reference project
+
+Reference: `~/Documents/apify-work/apify-demos/recreate-ads-with-apify` (`meta-ad-competitor-analysis` Actor, `meta-ad-analysis-frontend` Next.js app). It scrapes the Meta Ad Library with `apify/facebook-ads-scraper`, ranks video creatives by public signals, analyzes the top ones with TwelveLabs (Pegasus for scene breakdowns, Marengo for search), and has Gemini write a cross-creative report.
+
+Reused or adapted:
+
+| Here | From | What changed |
+|---|---|---|
+| `src/ranking/score.ts` | `src/scoring.ts` (`scoreAd`, `rankVideoAds`) | Same idea: log-compress heavy-tailed signals, combine with weights, filter, sort, take top N. The signals are new (organic metrics instead of ad run-days and impression index), and features become per-group percentiles, so TikTok and IG aren't compared on raw counts. Weights live in config. |
+| `src/lib/twelvelabs.ts`, `src/analyzers/twelvelabs.ts` | `src/twelvelabs.ts` (`analyzeVideoWithPegasus`) | Same flow: direct asset upload, poll until ready, `client.analyze` with `responseFormat: json_schema`. Moved to Pegasus 1.6, added an asset-id cache next to the file, and the schema is generated from our Zod schema (one source of truth). Marengo indexing was dropped (only needed for search). |
+| `src/analyzers/schema.ts` | `videoCreativeAnalysisSchema` + `VideoCreativeAnalysis.blueprint` | Kept the hook / pacing / scenes / CTA / whyItLikelyWorks / reusablePatterns structure. Added per-shot framing, camera angle/movement, setting, text style and transitions, plus beats, audio and presenter archetype, because recreation needs more than intelligence. |
+| `src/analyzers/prompt.ts` | `buildVideoAnalysisPrompt` | Kept "keep each field atomic; the hook is the literal line, the explanation goes elsewhere" (they had to clean this up afterwards with `cleaning.ts`). Added the rule to describe people generically. |
+| `src/lib/json.ts` | `src/json.ts` (`extractJsonObject`, `jsonrepair`) | Trimmed. Only used for TwelveLabs output; the Claude calls use structured outputs. |
+| `src/lib/env.ts` `getSecret` | `src/providers.ts` | Same. |
+| `src/lib/http.ts` `downloadFile` | `src/media.ts` | Streams to disk, retries, writes atomically. |
+| Run outputs | `REPORT` / `RAW_DATA` KV records | Same split of raw vs clean output, as files under `runs/<id>/`. |
+| Library + thin entry point | Actor `main.ts` + frontend `lib/` | The core is a library (`src/index.ts`) so a Next.js app can import it, the way the frontend called the Actor. |
+
+Not carried over: Gemini report synthesis (Claude covers analysis and writing here), the Apify Actor wrapper (v0 is a local CLI), the Marengo search "interrogate" agent (a good next step for the UI), and `cleaning.ts` (structured outputs make it unnecessary).
+
+## Design decisions
+
+- **Stages communicate only through files** in `runs/<runId>/`. Any stage can be re-run (`npm run wvr -- render --run <id> --mode draft`). The config passed on re-run wins, so you can change the render mode or product without rescraping.
+- **One breakdown schema** shared by all analyzers (`BreakdownSchema`). The recreate and render stages don't care which analyzer ran.
+- **Analyzer `auto`**: twelvelabs if `TWELVELABS_API_KEY` is set and the video downloaded (it hears the audio; switched 2026-10-21), then claude-frames, then stub. If a real analyzer fails in auto mode, the stage falls back to stub and logs it; an explicitly chosen analyzer fails hard.
+- **Text overlays** are drawn with `@napi-rs/canvas` and composited with ffmpeg's `overlay` filter. This machine's Homebrew ffmpeg 8.1.1 has no `drawtext` or `subtitles` filter (no freetype/libass), and many installs are like that.
+- **Seedance 2.5 shots are at least 4 s.** Short-form shots are often 1–3 s, so we generate at least 4 s and trim in `stitch.ts`. The budget accounts for the generated seconds, not the on-screen seconds. Kling 3.0 multi-shot (1–15 s per cut, up to 6 cuts in one request) is the obvious way to cut that waste. Since 2026-10-21 the default model is Wan 3.0, which takes 2–30 s and costs a fraction of Seedance per second.
+- **Presenter consistency**: one AI presenter still (Soul, 9:16) per video, cached in `render/presenter.json`, passed as an `image_urls` reference to presenter shots. Draft and final reuse the same character.
+- **Budget**: before each shot we price the request (`/estimate`, or the config table) and skip it with a placeholder card if it would exceed `maxUsdPerRun` or `maxUsdPerVideo`. Concurrent reservations count. Cost is booked when a request completes, before download. The output URL is kept so a failed download can be retried without paying again. A re-run with an identical request body reuses the existing clip.
+- **Upload cache** (2026-10-21): local product images are uploaded once per run and cached in `render/uploads.json` by content hash. Before this, every render re-uploaded, got a new URL, changed every request body and paid for every shot again (cost ~$1.70 on the first Bloom run).
+- **Overlay guard** (2026-10-21): `overlayText` in `stitch.ts` skips `onScreenText` that is a caption direction ("Word-by-word captions: …") or longer than 120 characters. The shot-list schema now asks for literal overlay text only.
+- **Stage commands keep the run's config** (2026-10-21): without `-c`, a stage on an existing run reuses `runs/<id>/config.json` instead of `config/example.json`.
+- **Cross-posts**: the same video posted to TikTok and IG is selected once (`selectDistinct`, caption fingerprint per handle).
+- **Organic only**: v0 sources are profile videos. Posts the platform marks as boosted (TikTok `isAd`, IG `paidPartnership`) are flagged in the table and can be dropped with `scrape.skipPaid`.
+
+## Live test data
+
+Three small live runs on 2026-10-08 (well under the cap): `clockworks/tiktok-scraper` on `@duolingo` (10 videos, video download + subtitles), `apify/instagram-reel-scraper` on `duolingo` (8 reels), `apify/instagram-profile-scraper` on `duolingo` (follower count). The normalized output is in `fixtures/duolingo.videos.json` (17 videos). The raw dumps were not committed. The `videoUrl`s in fixtures point at the Apify KV store (kept 7+ days) and signed IG CDN URLs (expire). When they expire, the download stage logs a warning, the stub analyzer falls back to metadata-only, and the pipeline still finishes.

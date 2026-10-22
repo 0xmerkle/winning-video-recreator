@@ -1,0 +1,22 @@
+{
+  "name": "fixtures-e2e",
+  "accounts": [
+    { "platform": "tiktok", "handle": "duolingo" },
+    { "platform": "instagram", "handle": "duolingo" }
+  ],
+  "scrape": { "fixtures": "fixtures/duolingo.videos.json", "skipPinned": true },
+  "product": {
+    "name": "Fluentli",
+    "type": "app",
+    "description": "A language-learning app built around 5-minute daily voice conversations with an AI tutor",
+    "keyBenefits": ["Practice speaking out loud, not just tapping answers", "Sessions take 5 minutes", "Corrects your pronunciation in real time"],
+    "audience": "people who keep quitting language apps",
+    "niche": "language learning apps",
+    "cta": "Download Fluentli, link in bio"
+  },
+  "ranking": { "minViews": 1000 },
+  "topN": 2,
+  "analyzer": "stub",
+  "recreate": { "writer": "stub", "maxShots": 6 },
+  "render": { "mode": "mock" }
+}
