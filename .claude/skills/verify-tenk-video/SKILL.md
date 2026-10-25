@@ -37,7 +37,7 @@ To check another file, like an earlier version or a hand edit, add `--video <pat
 ## Outcomes
 
 - **pass:** no criterion failed. Warnings are listed but don't block.
-- **fail:** at least one criterion failed. `qa.md` lists **the shots to regenerate**, with the reason and a fix hint for the shot prompt. Re-render only those shots: edit those shots in `shotlist.json` and run `wvr render` again, and unchanged shots are reused for free.
+- **fail:** at least one criterion failed. `qa.md` lists **the shots to regenerate**, with the reason and a fix hint for the shot prompt. Re-render only those shots: `wvr fix -r <run> --mode draft` rewrites just those shots in `shotlist.json` from the report (and backs up the old one), then `wvr render` again. Unchanged shots are reused for free.
 - **blocked:** the video couldn't be checked. Say exactly why.
 
 Report the outcome as one line first, e.g. "❌ QA failed: shot 2 mood (screaming, plan says calm), text over face in shots 1–2", then the details.

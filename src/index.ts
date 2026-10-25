@@ -10,6 +10,7 @@ export { analyzeStage } from './stages/analyze.js';
 export { recreateStage } from './stages/recreate.js';
 export { renderStage, assertAllowedReference } from './stages/render.js';
 export { qaStage, renderQaMarkdown, type QaReport } from './stages/qa.js';
+export { fixStage, renderFixMarkdown, type FixResult } from './stages/fix.js';
 export { rankVideos, computeSignals, percentileRanks, weightedScore, engagementRate, outlierScore, median } from './ranking/score.js';
 export { normalizeTikTok } from './sources/tiktok.js';
 export { normalizeInstagram } from './sources/instagram.js';

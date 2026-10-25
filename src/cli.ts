@@ -10,6 +10,7 @@ import { consoleLogger } from './lib/log.js';
 import { runAll, runStage, runWatchlist, STAGES, type StageName, writeSummary } from './pipeline.js';
 import { createRun, latestRunId, openRun, readCosts, RUNS_ROOT, sumCosts } from './run.js';
 import { parseLink } from './sources/links.js';
+import { fixStage, renderFixMarkdown } from './stages/fix.js';
 import { qaStage, renderQaMarkdown } from './stages/qa.js';
 
 const HELP = `winning-video-recreator (wvr)
@@ -25,6 +26,9 @@ Commands:
                       Run one stage (on --run <id>, or the latest run; scrape starts a new run)
   qa                  Verify a rendered video (deterministic checks + vision review); writes
                       videos/<id>/qa/<label>/qa.md. Exit code 2 when QA fails, 3 when blocked
+  fix                 Rewrite only the shots QA flagged (videos/<id>/qa/<mode>/qa.json) with Claude, keeping
+                      every other shot identical so its clip is reused. Backs up the shot list, prints the
+                      changes and the re-render estimate. Never renders
   summary             Rewrite runs/<id>/summary.md
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
@@ -47,6 +51,9 @@ Options:
       --shotlist <path> With "qa": grade against this shot list
       --label <name>    With "qa": evidence folder name (default: the render mode)
       --no-vision       With "qa": deterministic checks only (free)
+      --shots <list>    With "fix": rewrite these shots (e.g. 2,3) instead of QA's list
+      --force           With "fix": rewrite again although the shot list was already fixed from this QA
+      --json            With "fix": print the result as JSON
   -w, --watchlist <path>  Watchlist JSON for "watch": { maxUsdTotal, configs: [paths] }
   -h, --help
 `;
@@ -71,6 +78,9 @@ async function main(): Promise<void> {
             shotlist: { type: 'string' },
             label: { type: 'string' },
             'no-vision': { type: 'boolean', default: false },
+            shots: { type: 'string' },
+            force: { type: 'boolean', default: false },
+            json: { type: 'boolean', default: false },
             watchlist: { type: 'string', short: 'w' },
             help: { type: 'boolean', short: 'h', default: false },
         },
@@ -136,6 +146,15 @@ async function main(): Promise<void> {
         return;
     }
 
+    if (command === 'fix') {
+        const ctx = await openRun(values.run ?? (await requireLatest()), config);
+        const mode = values.mode === 'final' ? 'final' : 'draft';
+        const shots = values.shots ? values.shots.split(',').map((x) => Number(x.trim())).filter(Number.isInteger) : undefined;
+        const results = await fixStage(ctx, { only: values.only, mode, shots, force: values.force });
+        console.log(values.json ? JSON.stringify(results, null, 2) : results.map(renderFixMarkdown).join('\n\n'));
+        return;
+    }
+
     if (command === 'summary') {
         const ctx = await openRun(values.run ?? (await requireLatest()), config);
         console.log(await writeSummary(ctx));
@@ -170,7 +189,7 @@ async function requireLatest(): Promise<string> {
  */
 async function resolveConfigPath(command: string, v: Record<string, unknown>): Promise<string> {
     if (v.config) return v.config as string;
-    const usesExistingRun = command === 'summary' || command === 'qa' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
+    const usesExistingRun = command === 'summary' || command === 'qa' || command === 'fix' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
     if (usesExistingRun) {
         const runId = (v.run as string | undefined) ?? (await latestRunId());
         const saved = runId ? join(RUNS_ROOT, runId, 'config.json') : null;

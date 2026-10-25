@@ -71,7 +71,7 @@ export interface RenderManifest {
     estimatedUsd?: number;
 }
 
-function estimateFromTable(ctx: RunContext, req: ShotRequest): number {
+export function estimateFromTable(ctx: RunContext, req: ShotRequest): number {
     const key = `${ctx.config.render.model}:${req.resolution}`;
     const perSecond = ctx.config.budget.usdPerSecond[key] ?? 0.2;
     return perSecond * req.generatedSeconds;

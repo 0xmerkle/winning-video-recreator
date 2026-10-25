@@ -70,7 +70,7 @@ npm run tl -- ask --file <video.mp4> --prompt "What is said in the first 3 secon
 npm run check                                        # typecheck + tests
 ```
 
-Typical render loop: run `all` in `mock` mode, read the scripts, then `render --mode draft` (480p, cheap), review, then `render --mode final`. Shots whose request didn't change are reused, not regenerated.
+Typical render loop: run `all` in `mock` mode, read the scripts, then `render --mode draft` (480p, cheap), review, then `render --mode final`. Shots whose request didn't change are reused, not regenerated. After `wvr qa` fails, `wvr fix -r <run> --mode draft` rewrites only the flagged shots from QA's fix hints (backing up the old shot list) and prints what a re-render of just those would cost. It never renders.
 
 ## Config
 
