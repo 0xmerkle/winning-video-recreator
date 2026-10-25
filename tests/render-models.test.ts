@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseConfig } from '../src/config.js';
-import { buildShotRequest } from '../src/render/models.js';
+import { buildShotPrompt, buildShotRequest } from '../src/render/models.js';
 import type { PlannedShot, ShotList } from '../src/recreate/schema.js';
 
 const config = parseConfig({
@@ -13,7 +13,7 @@ const config = parseConfig({
 const shot = (over: Partial<PlannedShot>): PlannedShot => ({
     index: 1, sourceShotIndex: 1, beat: 'hook', durationSeconds: 1.5, framing: 'close-up', camera: 'handheld', setting: 'kitchen', subject: 'PRESENTER',
     action: 'talks', visualPrompt: 'A presenter talks to camera.', onScreenText: '', voiceoverLine: 'Wait, this works?', transition: 'hard cut',
-    usesProductImage: false, usesPresenter: true, ...over,
+    usesProductImage: false, usesPresenter: true, screenRecording: '', delivery: '', ...over,
 });
 
 const list = { presenter: { description: 'woman in her 20s, denim jacket', voice: 'upbeat' } } as ShotList;
@@ -56,3 +56,21 @@ describe('priceFromDescription', () => {
         expect(priceFromDescription(text, { duration: 6 })).toBeNull();
     });
 });
+
+describe('per-shot delivery', () => {
+    const loud = { presenter: { description: 'man in his 20s', voice: 'screaming theatrically' } } as ShotList;
+    it("uses the presenter's default voice when the shot has no delivery", () => {
+        expect(buildShotPrompt(shot({}), loud, true)).toContain('says to camera, screaming theatrically:');
+    });
+    it("replaces the default voice with the shot's own delivery", () => {
+        const prompt = buildShotPrompt(shot({ delivery: 'calm, deadpan, quiet' }), loud, true);
+        expect(prompt).toContain('In this shot the presenter is calm, deadpan, quiet.');
+        expect(prompt).toContain('says to camera, calm, deadpan, quiet:');
+        expect(prompt).not.toContain('screaming');
+    });
+    it('keeps old shot lists without the field unchanged', () => {
+        const { delivery: _d, ...old } = shot({});
+        expect(buildShotPrompt(old as PlannedShot, loud, true)).toBe(buildShotPrompt(shot({}), loud, true));
+    });
+});
+

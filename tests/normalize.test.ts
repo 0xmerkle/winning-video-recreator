@@ -60,7 +60,20 @@ describe('config', () => {
         expect(c.claude.model).toBe('anthropic/claude-opus-5.5');
     });
     it('rejects bad input with a readable message', () => {
-        expect(() => parseConfig({ accounts: [] })).toThrow(/accounts/);
+        expect(() => parseConfig({ accounts: [] })).toThrow(/product/);
+        expect(() => parseConfig({ accounts: [], product: { name: 'X', description: 'Y' } })).toThrow(/at least one account or link/);
+    });
+    it('accepts links instead of accounts, as strings or objects', () => {
+        const c = parseConfig({ links: ['https://www.tiktok.com/@a/video/1', { url: 'https://www.instagram.com/reel/Abc/', note: 'hook is the reason' }], product: { name: 'X', description: 'Y' } });
+        expect(c.accounts).toEqual([]);
+        expect(c.links).toEqual([
+            { url: 'https://www.tiktok.com/@a/video/1', note: '' },
+            { url: 'https://www.instagram.com/reel/Abc/', note: 'hook is the reason' },
+        ]);
+    });
+    it('rejects duplicate screen recording ids', () => {
+        const rec = { id: 'log-set', path: 'a.mp4', description: 'logging a set' };
+        expect(() => parseConfig({ links: ['https://www.tiktok.com/@a/video/1'], product: { name: 'X', description: 'Y', screenRecordings: [rec, rec] } })).toThrow(/unique/);
     });
 });
 

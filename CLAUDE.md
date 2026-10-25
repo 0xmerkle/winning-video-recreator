@@ -10,6 +10,7 @@ SPEC.md is the source of truth. README.md covers usage. docs/api-notes.md has th
 - **Wording**: these are organic videos. Don't call them "ads" in names, copy, prompts or docs.
 - **Recreation rules** (SPEC "Recreation"): copy the format closely (hook pattern, beat order, pacing, shot composition, on-screen text style, look). Write the script in new words for the user's product. Use new AI presenters, never the original creator's likeness. Never pass creator frames or source media to Higgsfield (`assertAllowedReference` enforces this; don't weaken it). No original footage or audio in the output.
 - **Spend**: Apify, OpenRouter (Claude), TwelveLabs and Higgsfield cost money. Before a real run, check `budget.*` and `scrape.maxChargeUsdPerRun` in the config. Prefer `render.mode=mock`, then `draft`, and only render `final` when asked. Don't raise budget caps without the user's say-so.
+- **Screen recordings** in `product.screenRecordings` must be the user's own footage (`assertOwnFootage`). Never point one at a downloaded creator video.
 - **Creator videos** stay in gitignored `runs/` and are only used for analysis. Don't copy them into tracked folders.
 
 ## Code

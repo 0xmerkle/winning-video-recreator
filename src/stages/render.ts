@@ -5,13 +5,15 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { RenderMode } from '../config.js';
 import { mapLimit } from '../lib/concurrency.js';
-import { hasHiggsfieldKey } from '../lib/env.js';
-import { assertFfmpeg } from '../lib/ffmpeg.js';
+import { hasSecret, renderKeyName } from '../lib/env.js';
+import { assertFfmpeg, soundSafeSeconds } from '../lib/ffmpeg.js';
 import { downloadFile } from '../lib/http.js';
-import type { StoredShotList } from '../recreate/schema.js';
+import type { PlannedShot, StoredShotList } from '../recreate/schema.js';
 import { renderMockCard } from '../render/cards.js';
 import { HiggsfieldClient } from '../render/higgsfield.js';
+import { SumeClient } from '../render/sume.js';
 import { buildPresenterImageRequest, buildShotRequest, type ShotRefs, type ShotRequest } from '../render/models.js';
+import { type UsableRecording, usableRecordings } from '../render/screens.js';
 import { stillToClip, stitch, type StitchClip } from '../render/stitch.js';
 import { addCost, readCosts, readJson, readJsonIfExists, type RunContext, safeId, sumCosts, writeJson } from '../run.js';
 import { markRecreated } from '../state.js';
@@ -41,12 +43,18 @@ const hashBody = (r: ShotRequest) => createHash('sha256').update(JSON.stringify(
 
 interface ShotOutcome {
     index: number;
-    status: 'mock' | 'completed' | 'cached' | 'skipped-budget' | 'failed';
+    status: 'mock' | 'completed' | 'cached' | 'skipped-budget' | 'failed' | 'screen';
     clip: string;
+    /** On-screen length in the final cut: the plan's, or longer when the clip's sound runs past it. */
+    seconds?: number;
+    /** Screen recording id, for shots that use real footage. */
+    recording?: string;
     requestId?: string;
     modelPath?: string;
     bodyHash?: string;
     usd?: number;
+    /** Which try this was; failed shots retry with a new idempotency key. */
+    attempt?: number;
     /** Higgsfield output URL (kept so a failed download can be retried without paying again). */
     outputUrl?: string;
     error?: string;
@@ -81,8 +89,9 @@ async function placeholderClip(dir: string, index: number, total: number, second
 export async function renderStage(ctx: RunContext, opts: { only?: string; stateRoot?: string } = {}): Promise<RenderManifest[]> {
     await assertFfmpeg();
     const mode = ctx.config.render.mode;
-    if (mode !== 'mock' && !hasHiggsfieldKey()) {
-        throw new Error(`render.mode=${mode} needs HF_API_KEY in .env.local. Use --mode mock until the key exists.`);
+    const keyName = renderKeyName(ctx.config.render.provider);
+    if (mode !== 'mock' && !hasSecret(keyName)) {
+        throw new Error(`render.mode=${mode} needs ${keyName} (render.provider=${ctx.config.render.provider}). Use --mode mock until the key exists.`);
     }
     const selected = await readJson<RankedVideo[]>(ctx, 'rank/selected.json');
     const manifests: RenderManifest[] = [];
@@ -109,6 +118,15 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
     const size = frameSize(mode, r.finalResolution);
     const total = shotList.shots.length;
     const previous = await readJsonIfExists<RenderManifest>(ctx, `${rel}/render/${mode}/manifest.json`);
+    // Shots that use a real screen recording skip generation in every mode (free, and the real app looks right).
+    const recordings = new Map((await usableRecordings(ctx.config.product, ctx.log)).map((x) => [x.id, x]));
+    const screenFor = (shot: PlannedShot): UsableRecording | undefined => {
+        if (!shot.screenRecording) return undefined;
+        const rec = recordings.get(shot.screenRecording);
+        if (!rec) ctx.log.warn(`Shot ${shot.index}: screen recording "${shot.screenRecording}" is missing now; generating it instead`);
+        return rec;
+    };
+    const screenOutcome = (index: number, rec: UsableRecording): ShotOutcome => ({ index, status: 'screen', clip: rec.path, recording: rec.id });
 
     let outcomes: ShotOutcome[];
     let presenterImageUrl: string | null = null;
@@ -118,13 +136,19 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
     if (mode === 'mock') {
         // Dry run: build the exact Higgsfield requests a draft render would send, price them, and render placeholder cards.
         const refs: ShotRefs = { presenterImageUrl: r.presenterReference ? '<generated-presenter-image>' : null, productImageUrls: ctx.config.product.images.map((p) => (/^https?:/.test(p) ? p : `<upload:${p}>`)) };
-        requests = shotList.shots.map((s) => buildShotRequest(s, shotList, refs, ctx.config, 'draft'));
+        const shotRequests = shotList.shots.map((s) => (screenFor(s) ? null : buildShotRequest(s, shotList, refs, ctx.config, 'draft')));
+        requests = shotRequests.filter((q): q is ShotRequest => q !== null);
         estimatedUsd = Number(requests.reduce((t, q) => t + estimateFromTable(ctx, q), 0).toFixed(2));
         outcomes = [];
         for (const [i, shot] of shotList.shots.entries()) {
+            const rec = screenFor(shot);
+            if (rec) {
+                outcomes.push(screenOutcome(i + 1, rec));
+                continue;
+            }
             const png = join(shotsDir, `shot-${String(i + 1).padStart(2, '0')}.png`);
             const mp4 = png.replace(/\.png$/, '.mp4');
-            const req = requests[i] as ShotRequest;
+            const req = shotRequests[i] as ShotRequest;
             await renderMockCard(
                 png,
                 { index: i + 1, total, beat: shot.beat, framing: shot.framing, camera: shot.camera, prompt: shot.visualPrompt, line: shot.voiceoverLine, seconds: shot.durationSeconds, model: req.modelPath },
@@ -135,14 +159,15 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
         }
         ctx.log.info(`Mock render for ${ranked.video.id}: ${total} shots; a draft render would cost about $${estimatedUsd}`);
     } else {
-        const client = new HiggsfieldClient();
+        const client = r.provider === 'sume' ? new SumeClient() : new HiggsfieldClient();
+        const renderService = r.provider === 'sume' ? 'sume' : 'higgsfield';
         const budget = ctx.config.budget;
         const isVideo = (c: { item: string }) => c.item.includes(ranked.video.id);
         let reserved = 0;
         const canSpend = async (usd: number) => {
             const costs = await readCosts(ctx);
-            const run = sumCosts(costs, (c) => c.service === 'higgsfield') + reserved;
-            const vid = sumCosts(costs, (c) => c.service === 'higgsfield' && isVideo(c)) + reserved;
+            const run = sumCosts(costs, (c) => c.service === renderService) + reserved;
+            const vid = sumCosts(costs, (c) => c.service === renderService && isVideo(c)) + reserved;
             return run + usd <= budget.maxUsdPerRun && vid + usd <= budget.maxUsdPerVideo;
         };
 
@@ -154,6 +179,10 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
             assertAllowedReference(img, ctx.dir);
             if (/^https?:\/\//i.test(img)) {
                 productImageUrls.push(img);
+                continue;
+            }
+            if (r.provider === 'sume') {
+                ctx.log.warn(`Sume takes only public HTTPS references; skipping local product image ${img}`);
                 continue;
             }
             const key = createHash('sha256').update(await readFile(img)).digest('hex');
@@ -169,11 +198,12 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
             else if (await canSpend(budget.usdPerImage)) {
                 try {
                     const req = buildPresenterImageRequest(shotList, ctx.config);
-                    const handle = await client.submit(req.modelPath, req.body);
+                    // A fixed key per run and video: a retry returns the same job instead of paying for a second still.
+                    const handle = await client.submit(req.modelPath, req.body, `${ctx.runId}-${safeId(ranked.video.id)}-presenter`);
                     const res = await client.wait(handle, { pollMs: r.pollIntervalMs, timeoutMs: r.timeoutMs });
                     presenterImageUrl = res.status === 'completed' ? (res.images?.[0]?.url ?? null) : null;
                     if (presenterImageUrl) {
-                        await addCost(ctx, { service: 'higgsfield', item: `presenter image ${ranked.video.id}`, usd: budget.usdPerImage, estimated: true });
+                        await addCost(ctx, { service: renderService, item: `presenter image ${ranked.video.id}`, usd: budget.usdPerImage, estimated: true });
                         await writeJson(ctx, `${rel}/render/presenter.json`, { url: presenterImageUrl, requestId: handle.request_id, prompt: req.body.prompt });
                         await downloadFile(presenterImageUrl, join(vdir, 'render', 'presenter.png')).catch(() => {});
                     } else ctx.log.warn(`Presenter image ${res.status}; shots will use text-only prompts`);
@@ -186,6 +216,8 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
 
         outcomes = await mapLimit(shotList.shots, r.concurrency, async (shot, i): Promise<ShotOutcome> => {
             const index = i + 1;
+            const rec = screenFor(shot);
+            if (rec) return screenOutcome(index, rec);
             const clip = join(shotsDir, `shot-${String(index).padStart(2, '0')}.mp4`);
             const req = buildShotRequest(shot, shotList, refs, ctx.config, mode);
             const bodyHash = hashBody(req);
@@ -209,35 +241,47 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
                 return { index, status: 'skipped-budget', clip: await placeholderClip(shotsDir, index, total, shot.durationSeconds, 'SKIPPED: budget cap', shot.visualPrompt, size), modelPath: req.modelPath, usd };
             }
             reserved += usd;
+            // The key is stable for the same request, so a retry returns the original job (and its result) instead of
+            // billing again. After a failed attempt the next one gets a new key: reusing it would return the failed job.
+            const attempt = prev?.status === 'failed' && prev.bodyHash === bodyHash ? (prev.attempt ?? 1) + 1 : 1;
             try {
-                const handle = await client.submit(req.modelPath, req.body, `${ctx.runId}-${safeId(ranked.video.id)}-${mode}-${index}-${bodyHash}`);
+                const handle = await client.submit(req.modelPath, req.body, `${ctx.runId}-${safeId(ranked.video.id)}-${mode}-${index}-${bodyHash}${attempt > 1 ? `-a${attempt}` : ''}`);
                 ctx.log.info(`Shot ${index}/${total}: submitted ${req.modelPath}`, { requestId: handle.request_id, usd: Number(usd.toFixed(3)) });
                 const res = await client.wait(handle, { pollMs: r.pollIntervalMs, timeoutMs: r.timeoutMs, onStatus: (s) => ctx.log.info(`Shot ${index}: ${s}`) });
                 if (res.status !== 'completed' || !res.video?.url) {
-                    // failed / nsfw / canceled are not charged by Higgsfield.
-                    return { index, status: 'failed', error: `${res.status}${res.error ? `: ${res.error}` : ''}`, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, clip: await placeholderClip(shotsDir, index, total, shot.durationSeconds, `FAILED: ${res.status}`, shot.visualPrompt, size) };
+                    // failed / nsfw / canceled are not charged (Higgsfield and Sume both refund).
+                    return { index, attempt, status: 'failed', error: `${res.status}${res.error ? `: ${res.error}` : ''}`, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, clip: await placeholderClip(shotsDir, index, total, shot.durationSeconds, `FAILED: ${res.status}`, shot.visualPrompt, size) };
                 }
                 // Charged once completed, so book the cost before downloading (outputs stay available for at least 7 days).
-                await addCost(ctx, { service: 'higgsfield', item: `${mode} shot ${index} ${ranked.video.id} ${req.modelPath}`, usd, estimated: true });
+                await addCost(ctx, { service: renderService, item: `${mode} shot ${index} ${ranked.video.id} ${req.modelPath}`, usd, estimated: true });
                 try {
                     await downloadFile(res.video.url, clip);
                 } catch (error) {
                     const placeholder = await placeholderClip(shotsDir, index, total, shot.durationSeconds, 'DOWNLOAD FAILED', 'Re-run render to retry the download (no new charge).', size);
-                    return { index, status: 'failed', error: String(error), clip: placeholder, outputUrl: res.video.url, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, usd };
+                    return { index, attempt, status: 'failed', error: String(error), clip: placeholder, outputUrl: res.video.url, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, usd };
                 }
-                return { index, status: 'completed', clip, outputUrl: res.video.url, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, usd };
+                return { index, attempt, status: 'completed', clip, outputUrl: res.video.url, requestId: handle.request_id, modelPath: req.modelPath, bodyHash, usd };
             } catch (error) {
                 ctx.log.error(`Shot ${index} failed`, { error: String(error) });
-                return { index, status: 'failed', error: String(error), modelPath: req.modelPath, bodyHash, clip: await placeholderClip(shotsDir, index, total, shot.durationSeconds, 'FAILED', String(error), size) };
+                return { index, attempt, status: 'failed', error: String(error), modelPath: req.modelPath, bodyHash, clip: await placeholderClip(shotsDir, index, total, shot.durationSeconds, 'FAILED', String(error), size) };
             } finally {
                 reserved -= usd;
             }
         });
     }
 
-    const clips: StitchClip[] = shotList.shots.map((s, i) => ({ path: (outcomes[i] as ShotOutcome).clip, seconds: s.durationSeconds, onScreenText: s.onScreenText }));
+    const clips: StitchClip[] = [];
+    for (const [i, s] of shotList.shots.entries()) {
+        const o = outcomes[i] as ShotOutcome;
+        const rec = o.recording ? recordings.get(o.recording) : undefined;
+        // Generated clips keep going until their sound stops, so a line is never cut mid-word.
+        const real = o.status === 'completed' || o.status === 'cached';
+        o.seconds = real ? await soundSafeSeconds(o.clip, s.durationSeconds) : s.durationSeconds;
+        if (o.seconds > s.durationSeconds) ctx.log.info(`Shot ${o.index}: kept ${(o.seconds - s.durationSeconds).toFixed(2)}s longer so the sound isn't cut off`);
+        clips.push({ path: o.clip, seconds: o.seconds, onScreenText: s.onScreenText, ...(rec ? { startSeconds: rec.startSeconds, mute: true } : {}) });
+    }
     const finalPath = join(outDir, 'final.mp4');
-    await stitch(clips, finalPath, { ...size, textStyle: shotList.textStyle, burnText: r.burnText, workDir: outDir });
+    await stitch(clips, finalPath, { ...size, textStyle: shotList.textStyle, overlayPosition: r.overlayPosition, burnText: r.burnText, workDir: outDir });
     await copyFile(finalPath, join(vdir, 'final.mp4'));
     const manifest: RenderManifest = { videoId: ranked.video.id, mode, model: r.model, final: join(vdir, 'final.mp4'), shots: outcomes, presenterImageUrl, requests, estimatedUsd };
     await writeJson(ctx, `${rel}/render/${mode}/manifest.json`, manifest);

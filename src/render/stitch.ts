@@ -2,13 +2,17 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ffmpeg, probe } from '../lib/ffmpeg.js';
-import { renderTextOverlay } from './cards.js';
+import { type OverlayPosition, renderTextOverlay } from './cards.js';
 
 export interface StitchClip {
     path: string;
     /** On-screen duration in the final cut. The clip is trimmed (or frozen on its last frame) to this. */
     seconds: number;
     onScreenText: string;
+    /** Skip this many seconds at the start of the file (screen recordings). */
+    startSeconds?: number;
+    /** Replace the clip's sound with silence (screen recordings carry taps and notification sounds). */
+    mute?: boolean;
 }
 
 export interface StitchOptions {
@@ -16,15 +20,24 @@ export interface StitchOptions {
     height: number;
     fps?: number;
     textStyle: string;
+    /** Where burned-in text goes; 'auto' reads it from textStyle. */
+    overlayPosition?: OverlayPosition | 'auto';
     burnText: boolean;
     workDir: string;
 }
 
 /** Normalizes one clip to WxH@fps, H.264 + AAC stereo 48k, exactly `seconds` long (adds silence if it has no audio). */
-export async function normalizeClip(input: string, output: string, seconds: number, opts: Pick<StitchOptions, 'width' | 'height' | 'fps'>): Promise<void> {
+export async function normalizeClip(
+    input: string,
+    output: string,
+    seconds: number,
+    opts: Pick<StitchOptions, 'width' | 'height' | 'fps'> & { startSeconds?: number; mute?: boolean },
+): Promise<void> {
     const info = await probe(input);
     const fps = opts.fps ?? 30;
-    const pad = Math.max(0, seconds - info.durationSeconds + 0.1);
+    const start = opts.startSeconds ?? 0;
+    const hasAudio = info.hasAudio && !opts.mute;
+    const pad = Math.max(0, seconds - (info.durationSeconds - start) + 0.1);
     const vf = [
         `scale=${opts.width}:${opts.height}:force_original_aspect_ratio=increase`,
         `crop=${opts.width}:${opts.height}`,
@@ -33,10 +46,10 @@ export async function normalizeClip(input: string, output: string, seconds: numb
         ...(pad > 0 ? [`tpad=stop_mode=clone:stop_duration=${pad.toFixed(2)}`] : []),
         'format=yuv420p',
     ].join(',');
-    const args = ['-i', input];
-    if (!info.hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+    const args = [...(start > 0 ? ['-ss', start.toFixed(3)] : []), '-i', input];
+    if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
     args.push(
-        '-map', '0:v:0', '-map', info.hasAudio ? '0:a:0' : '1:a:0',
+        '-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0',
         '-vf', vf,
         '-af', 'aresample=48000,apad',
         '-t', seconds.toFixed(3),
@@ -67,7 +80,7 @@ export async function stitch(clips: StitchClip[], output: string, opts: StitchOp
     const normalized: string[] = [];
     for (const [i, clip] of clips.entries()) {
         const out = join(opts.workDir, `norm-${String(i + 1).padStart(2, '0')}.mp4`);
-        await normalizeClip(clip.path, out, clip.seconds, opts);
+        await normalizeClip(clip.path, out, clip.seconds, { ...opts, startSeconds: clip.startSeconds, mute: clip.mute });
         normalized.push(out);
     }
     const list = join(opts.workDir, 'concat.txt');
@@ -82,7 +95,7 @@ export async function stitch(clips: StitchClip[], output: string, opts: StitchOp
             const text = overlayText(clip.onScreenText);
             if (text) {
                 const png = join(opts.workDir, `text-${String(i + 1).padStart(2, '0')}.png`);
-                await renderTextOverlay(png, text, { width: opts.width, height: opts.height, textStyle: opts.textStyle });
+                await renderTextOverlay(png, text, { width: opts.width, height: opts.height, textStyle: opts.textStyle, position: opts.overlayPosition });
                 overlays.push({ png, start: t, end: t + clip.seconds });
             }
             t += clip.seconds;

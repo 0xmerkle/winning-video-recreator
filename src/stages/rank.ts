@@ -17,6 +17,7 @@ export function filterCandidates(videos: Video[], ctx: Pick<RunContext, 'config'
     const kept = videos.filter((v) => {
         const reason =
             !v.videoUrl ? 'no video url'
+            : v.pick ? null // picked by hand: the user already judged it
             : s.skipPinned && v.isPinned ? 'pinned'
             : s.skipPaid && v.isPaid ? 'marked paid/boosted'
             : v.views < r.minViews ? `views < ${r.minViews}`
@@ -44,9 +45,12 @@ export async function rankStage(ctx: RunContext, opts: { stateRoot?: string } = 
         // A run never excludes its own renders, so re-ranking a finished run keeps its selection.
         const done = recreated[recreatedKey(ctx.config.product.name, r.video.id)];
         if (done && done.runId !== ctx.runId) notEligible.set(r.video.id, 'already recreated for this product');
-        else if (r.signals.outlierScore < minOutlier) notEligible.set(r.video.id, `outlier ${r.signals.outlierScore.toFixed(2)}x < ${minOutlier}x`);
+        else if (!r.video.pick && r.signals.outlierScore < minOutlier) notEligible.set(r.video.id, `outlier ${r.signals.outlierScore.toFixed(2)}x < ${minOutlier}x`);
     }
-    const selected = selectDistinct(ranked.filter((r) => !notEligible.has(r.video.id)), ctx.config.topN);
+    // Picked links are always selected and don't count toward topN; the scraped accounts fill topN on top of them.
+    const eligible = ranked.filter((r) => !notEligible.has(r.video.id));
+    const picks = eligible.filter((r) => r.video.pick);
+    const selected = [...picks, ...selectDistinct(eligible.filter((r) => !r.video.pick), ctx.config.topN)];
     for (const [id, reason] of notEligible) excluded.push({ id, reason: `not selected: ${reason}` });
     await writeJson(ctx, 'rank/ranked.json', ranked);
     await writeJson(ctx, 'rank/selected.json', selected);
@@ -54,7 +58,7 @@ export async function rankStage(ctx: RunContext, opts: { stateRoot?: string } = 
     const md = [
         `# Ranked videos (${ranked.length})`,
         '',
-        `Weights: \`${JSON.stringify(ctx.config.ranking.weights)}\` · percentiles within: **${ctx.config.ranking.normalizeWithin}** · top ${ctx.config.topN} selected (cross-posts of an already selected video are skipped).`,
+        `Weights: \`${JSON.stringify(ctx.config.ranking.weights)}\` · percentiles within: **${ctx.config.ranking.normalizeWithin}** · top ${ctx.config.topN} selected (cross-posts of an already selected video are skipped)${picks.length ? `, plus ${picks.length} picked by link: ${picks.map((p) => p.video.id).join(', ')}` : ''}.`,
         '',
         'Score = weighted mean of per-feature percentiles (0–100). L:C = likes per comment, S:C = shares per comment, Outlier = views ÷ account median views. Eng. rate basis: fol = followers, views = views.',
         '',

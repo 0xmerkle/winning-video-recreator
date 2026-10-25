@@ -26,18 +26,29 @@ function wrap(ctx: SKRSContext2D, text: string, maxWidth: number): string[] {
 
 export type OverlayStyle = 'outline' | 'box';
 
-/** Heuristic mapping from the breakdown's free-text style description to one of our two native looks. */
-export function overlayLook(textStyle: string): { style: OverlayStyle; position: 'top' | 'middle' | 'bottom' } {
+export type OverlayPosition = 'top' | 'middle' | 'bottom';
+
+/**
+ * Heuristic mapping from the breakdown's free-text style description to one of our two native looks.
+ * `position` other than 'auto' overrides the description (render.overlayPosition in the config).
+ */
+export function overlayLook(textStyle: string, position: OverlayPosition | 'auto' = 'auto'): { style: OverlayStyle; position: OverlayPosition } {
     const s = textStyle.toLowerCase();
     const style: OverlayStyle = /box|background|highlight|bubble|label|banner/.test(s) ? 'box' : 'outline';
-    const position = /bottom|lower/.test(s) ? 'bottom' : /center|middle/.test(s) ? 'middle' : 'top';
-    return { style, position };
+    if (position !== 'auto') return { style, position };
+    return { style, position: /bottom|lower/.test(s) ? 'bottom' : /center|middle/.test(s) ? 'middle' : 'top' };
 }
 
+/**
+ * Vertical center of the text block as a share of the frame height. "top" sits just under TikTok's top bar,
+ * above where a presenter's face usually is in a 9:16 selfie or medium shot.
+ */
+export const OVERLAY_CENTER: Record<OverlayPosition, number> = { top: 0.12, middle: 0.45, bottom: 0.72 };
+
 /** TikTok-native style text overlay as a full-frame transparent PNG. */
-export async function renderTextOverlay(path: string, text: string, opts: { width: number; height: number; textStyle: string }): Promise<void> {
+export async function renderTextOverlay(path: string, text: string, opts: { width: number; height: number; textStyle: string; position?: OverlayPosition | 'auto' }): Promise<void> {
     const { width, height } = opts;
-    const { style, position } = overlayLook(opts.textStyle);
+    const { style, position } = overlayLook(opts.textStyle, opts.position);
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const fontSize = Math.round(width * 0.058);
@@ -47,7 +58,8 @@ export async function renderTextOverlay(path: string, text: string, opts: { widt
     const lines = wrap(ctx, text, width * 0.8);
     const lineH = fontSize * 1.25;
     const blockH = lines.length * lineH;
-    const centerY = position === 'top' ? height * 0.24 : position === 'bottom' ? height * 0.72 : height * 0.45;
+    // Keep the whole block on screen when the text runs to several lines.
+    const centerY = Math.max(blockH / 2 + height * 0.06, height * OVERLAY_CENTER[position]);
     let y = centerY - blockH / 2 + lineH / 2;
     for (const line of lines) {
         if (style === 'box') {

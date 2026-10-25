@@ -1,0 +1,106 @@
+{
+  "name": "tenk",
+  "accounts": [],
+  "links": [],
+  "scrape": {
+    "source": "scrapecreators"
+  },
+  "product": {
+    "name": "tenk",
+    "type": "app",
+    "description": "A workout tracker for the gym that logs as fast as Strong but looks cleaner and feels healthy and premium, not techy. You train in seasons (a cut, a strength block, a travel stretch), and it adds travel mode, shareable workout pages and friendly competition.",
+    "keyBenefits": [
+      "Log a set in a couple of taps, as fast as Strong",
+      "Seasons: plan a stretch of weeks around one goal, like a cut or a strength block",
+      "Today recommends your next workout from what you trained in the last 7 days, and says why",
+      "Travel mode: snap the machine, say what you did, and it logs the sets",
+      "Share any workout as a clean link your friends can open without the app",
+      "A weekly most-lifted board with friends, and cheers on each other's workouts",
+      "A plan built from a quick setup: your days, gear, focus areas and session length"
+    ],
+    "audience": "People who lift or want to start: gym beginners and people getting back in shape as much as experienced lifters. Not only powerlifters.",
+    "niche": "gym workout tracker apps / FitTok",
+    "images": [
+      "assets/tenk/icon.png"
+    ],
+    "links": [],
+    "brandVoice": "clean, warm and confident; a friend who lifts, not a coach yelling; plain words, no gym-bro jargon",
+    "cta": "tenk, link in bio",
+    "forbiddenClaims": [
+      "weight-loss, fat-loss or body-transformation results",
+      "medical or injury-recovery claims",
+      "'#1', 'best' or any ranking against other apps",
+      "user counts, ratings or reviews",
+      "price or 'free' unless the brief says so",
+      "anything the app doesn't do yet (Android, wearables, coaching)"
+    ],
+    "screenRecordings": [
+      {
+        "id": "log-set",
+        "path": "assets/tenk/screens/log-set.mp4",
+        "description": "Logging sets in a workout: tapping weight and reps, ticking a set, the rest timer starting"
+      },
+      {
+        "id": "finish-workout",
+        "path": "assets/tenk/screens/finish-workout.mp4",
+        "description": "Tapping Finish and landing on Workout done: totals, the sets table and the best set"
+      },
+      {
+        "id": "today-pick",
+        "path": "assets/tenk/screens/today-pick.mp4",
+        "description": "Today screen: the recommended workout card with the reason it was picked, then the last 7 days card"
+      },
+      {
+        "id": "season",
+        "path": "assets/tenk/screens/season.mp4",
+        "description": "Seasons tab: starting a new season, picking Cut or Strength and the number of weeks"
+      },
+      {
+        "id": "travel-snap",
+        "path": "assets/tenk/screens/travel-snap.mp4",
+        "description": "Travel mode: snapping a gym machine, saying '3 sets of 12 at 120', and the Check it card logging the sets"
+      },
+      {
+        "id": "share-page",
+        "path": "assets/tenk/screens/share-page.mp4",
+        "description": "Sharing a workout: tapping Share link, then the clean public workout page opening in Safari"
+      },
+      {
+        "id": "friends-board",
+        "path": "assets/tenk/screens/friends-board.mp4",
+        "description": "Friends tab: the weekly most-lifted board and cheering a friend's workout"
+      },
+      {
+        "id": "onboarding-plan",
+        "path": "assets/tenk/screens/onboarding-plan.mp4",
+        "description": "Setup: answering a few questions (days, gear, focus) and the plan appearing at the end"
+      }
+    ]
+  },
+  "ranking": {
+    "skipRecreated": true
+  },
+  "topN": 2,
+  "analyzer": "auto",
+  "recreate": {
+    "maxShots": 8
+  },
+  "render": {
+    "provider": "sume",
+    "mode": "draft",
+    "model": "wan-3.0",
+    "draftResolution": "480p",
+    "finalResolution": "1080p",
+    "concurrency": 2,
+    "overlayPosition": "top"
+  },
+  "budget": {
+    "maxUsdPerRun": 5,
+    "maxUsdPerVideo": 2.5,
+    "usdPerImage": 0.04
+  },
+  "claude": {
+    "model": "anthropic/claude-sonnet-5.5",
+    "effort": "medium"
+  }
+}

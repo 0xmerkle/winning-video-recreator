@@ -9,6 +9,26 @@ export const AccountSchema = z.object({
     note: z.string().optional(),
 });
 
+/** A video picked by URL. A bare string is shorthand for `{ url }`. */
+export const LinkSchema = z
+    .union([z.string().min(1), z.object({ url: z.string().min(1), note: z.string().default('') })])
+    .transform((l) => (typeof l === 'string' ? { url: l.trim(), note: '' } : { url: l.url.trim(), note: l.note }));
+
+/**
+ * A clip of the real app (or product) that shots can use instead of generated footage. AI models can't
+ * draw a believable app UI, so for apps every "screen" shot should come from one of these.
+ */
+export const ScreenRecordingSchema = z.object({
+    /** Short id the script writer refers to, e.g. "log-set". */
+    id: z.string().min(1).regex(/^[a-z0-9-]+$/, 'lowercase letters, digits and dashes'),
+    /** Local path to an MP4/MOV you recorded. Never a downloaded creator video. */
+    path: z.string().min(1),
+    /** What happens on screen, so the writer can pick the right clip for a beat. */
+    description: z.string().min(1),
+    /** Where the usable part starts in the file, in seconds. */
+    startSeconds: z.number().min(0).default(0),
+});
+
 export const ProductSchema = z.object({
     name: z.string().min(1),
     type: z.enum(['app', 'physical', 'service']).default('physical'),
@@ -23,6 +43,8 @@ export const ProductSchema = z.object({
     cta: z.string().default(''),
     /** Things the script must never claim (regulatory, legal). */
     forbiddenClaims: z.array(z.string()).default([]),
+    /** Real clips of the product (app screen recordings). Shots that show the app use these instead of generated video. */
+    screenRecordings: z.array(ScreenRecordingSchema).default([]),
 });
 
 export const WeightsSchema = z.object({
@@ -40,7 +62,10 @@ const RenderModeSchema = z.enum(['mock', 'draft', 'final']);
 
 export const ConfigSchema = z.object({
     name: z.string().default('run'),
-    accounts: z.array(AccountSchema).min(1),
+    /** Accounts to scrape and rank. */
+    accounts: z.array(AccountSchema).default([]),
+    /** Videos picked by hand. They skip the ranking filters, the outlier floor and topN, and are always recreated (unless already done for this product). */
+    links: z.array(LinkSchema).default([]),
     scrape: z
         .object({
             videosPerAccount: z.number().int().min(1).max(200).default(30),
@@ -62,10 +87,14 @@ export const ConfigSchema = z.object({
             skipPaid: z.boolean().default(false),
             /** Hard cap in USD per Actor run (pay-per-event). */
             maxChargeUsdPerRun: z.number().positive().default(1),
+            /** Where picked links are fetched from. scrapecreators needs SCRAPECREATORS_API_KEY and handles links only (no accounts). */
+            source: z.enum(['apify', 'scrapecreators']).default('apify'),
             /** Path to a normalized fixtures JSON. When set, scrape reads it instead of calling Apify. */
             fixtures: z.string().optional(),
             tiktokActor: z.string().default('clockworks/tiktok-scraper'),
             instagramActor: z.string().default('apify/instagram-reel-scraper'),
+            /** Used for picked Instagram links: the reel scraper only takes profiles. */
+            instagramPostActor: z.string().default('apify/instagram-scraper'),
         })
         .prefault({}),
     product: ProductSchema,
@@ -110,7 +139,12 @@ export const ConfigSchema = z.object({
         .object({
             mode: RenderModeSchema.default('mock'),
             /** Higgsfield model family. See src/render/models.ts. */
-            model: z.enum(['wan-3.0', 'seedance-2.5', 'kling-3.0-std']).default('wan-3.0'),
+            /** Who renders: Higgsfield, or Sume's Video Router (https://docs.sume.com). */
+            provider: z.enum(['higgsfield', 'sume']).default('higgsfield'),
+            /** Model family. See src/render/models.ts. seedance-2-mini is Sume only, kling-3.0-std is Higgsfield only. */
+            model: z.enum(['wan-3.0', 'seedance-2.5', 'seedance-2-mini', 'kling-3.0-std']).default('wan-3.0'),
+            /** Sume image model for the presenter still (its outputs are public URLs, so they can be video references). */
+            sumeImageModel: z.string().default('nano-banana-2.1'),
             draftResolution: z.enum(['480p', '720p']).default('480p'),
             finalResolution: z.enum(['720p', '1080p']).default('1080p'),
             aspectRatio: z.literal('9:16').default('9:16'),
@@ -123,6 +157,8 @@ export const ConfigSchema = z.object({
             pollIntervalMs: z.number().int().min(1000).default(5000),
             timeoutMs: z.number().int().min(60_000).default(15 * 60_000),
             burnText: z.boolean().default(true),
+            /** Where burned-in text sits. auto follows the original's text style; top keeps it above faces. */
+            overlayPosition: z.enum(['auto', 'top', 'middle', 'bottom']).default('auto'),
             voiceover: z.enum(['model-audio', 'none']).default('model-audio'),
         })
         .prefault({}),
@@ -133,11 +169,14 @@ export const ConfigSchema = z.object({
             /** Fallback USD per generated second when the /estimate endpoint is unavailable. */
             usdPerSecond: z
                 .record(z.string(), z.number().positive())
-                .default({ 'wan-3.0:480p': 0.05, 'wan-3.0:720p': 0.1, 'wan-3.0:1080p': 0.2, 'seedance-2.5:480p': 0.07, 'seedance-2.5:720p': 0.144, 'seedance-2.5:1080p': 0.25, 'kling-3.0-std:720p': 0.042, 'kling-3.0-std:1080p': 0.042, 'kling-3.0-std:480p': 0.042 }),
+                .default({ 'wan-3.0:480p': 0.05, 'wan-3.0:720p': 0.1, 'wan-3.0:1080p': 0.2, 'seedance-2.5:480p': 0.07, 'seedance-2.5:720p': 0.144, 'seedance-2.5:1080p': 0.25, 'kling-3.0-std:720p': 0.042, 'kling-3.0-std:1080p': 0.042, 'kling-3.0-std:480p': 0.042, 'seedance-2-mini:480p': 0.04, 'seedance-2-mini:720p': 0.08 }),
             usdPerImage: z.number().positive().default(0.1),
         })
         .prefault({}),
-});
+})
+    .refine((c) => c.accounts.length > 0 || c.links.length > 0, { message: 'needs at least one account or link', path: ['accounts'] })
+    .refine((c) => !(c.render.provider === 'sume' && c.render.model === 'kling-3.0-std') && !(c.render.provider === 'higgsfield' && c.render.model === 'seedance-2-mini'), { message: 'this model is not available on the chosen render.provider', path: ['render', 'model'] })
+    .refine((c) => new Set(c.product.screenRecordings.map((r) => r.id)).size === c.product.screenRecordings.length, { message: 'screen recording ids must be unique', path: ['product', 'screenRecordings'] });
 
 /** A list of configs (each: tracked accounts + the product to recreate for) run together under one spending cap. */
 export const WatchlistSchema = z.object({

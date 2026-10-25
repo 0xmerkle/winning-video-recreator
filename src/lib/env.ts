@@ -26,3 +26,8 @@ export function hasSecret(name: string): boolean {
 export function hasHiggsfieldKey(): boolean {
     return hasSecret('HF_API_KEY');
 }
+
+/** The key the configured render provider needs. */
+export function renderKeyName(provider: 'higgsfield' | 'sume'): string {
+    return provider === 'sume' ? 'SUME_API_KEY' : 'HF_API_KEY';
+}

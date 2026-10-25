@@ -39,6 +39,8 @@ export interface Video {
     isPaid: boolean;
     hasShopProduct: boolean;
     music: string | null;
+    /** Set when the user picked this video by link: it skips the ranking filters and is always selected. */
+    pick?: { link: string; note: string };
 }
 
 export interface ScoreSignals {
@@ -65,7 +67,7 @@ export interface RankedVideo {
 
 export interface CostEntry {
     at: string;
-    service: 'apify' | 'openrouter' | 'twelvelabs' | 'higgsfield';
+    service: 'apify' | 'openrouter' | 'twelvelabs' | 'higgsfield' | 'sume' | 'scrapecreators';
     item: string;
     usd: number;
     estimated: boolean;

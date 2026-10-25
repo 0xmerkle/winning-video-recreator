@@ -2,6 +2,8 @@
 
 Find short-form videos that are already working on organic TikTok and Instagram Reels for products like yours (TikTok Shop products, mobile apps). Work out why they work, then recreate the format for your own product with Higgsfield.
 
+Videos come in two ways: **accounts** you track (scraped and ranked), or **links** you pick by hand (a format you found or tried yourself). For apps, shots of the app use **real screen recordings** instead of generated footage.
+
 ```
 accounts you pick ─► scrape (Apify) ─► rank ─► download top N ─► analyze ─► recreate script + shot list ─► render (Higgsfield) ─► final.mp4
                                                                   (Claude / TwelveLabs)   (Claude)            (ffmpeg stitch + text)
@@ -42,6 +44,9 @@ npm run demo
 
 # Real run: edit config/example.json (accounts + your product), then
 npm run wvr -- all -c config/example.json
+
+# Recreate specific videos you found, for the product in a config:
+npm run wvr -- link https://www.tiktok.com/@someone/video/123 -c config/tenk.json --note "the hook is a fake argument"
 ```
 
 Results land in `runs/<runId>/`. Start with `summary.md`, then `rank/ranked.md`.
@@ -50,6 +55,7 @@ Results land in `runs/<runId>/`. Start with `summary.md`, then `rank/ranked.md`.
 
 ```bash
 npm run wvr -- all       -c <config>                 # everything, no approval steps
+npm run wvr -- link <url> [url...] -c <config> [--note "why it works"]   # new run with only these videos
 npm run wvr -- scrape    -c <config>                 # starts a new run
 npm run wvr -- rank      [-r <runId>]                # each stage defaults to the latest run
 npm run wvr -- download  [-r <runId>]
@@ -71,8 +77,10 @@ Typical render loop: run `all` in `mock` mode, read the scripts, then `render --
 See `config/example.json` (a mobile app) and `config/example-tiktok-shop.json` (a physical product). Every field is validated by `src/config.ts`; missing fields get defaults.
 
 - `accounts`: `[{ platform: "tiktok" | "instagram", handle }]`. Pick accounts that keep winning with one format while promoting the same product as yours or a similar one.
+- `links`: videos picked by hand, as URLs or `{ url, note }`. A config needs at least one account or link. Picked videos skip the ranking filters, the outlier floor and `topN`: they are always recreated, unless already recreated for this product. The note goes to the script writer. TikTok links use the TikTok scraper's `postURLs`; Instagram links use `apify/instagram-scraper` (`scrape.instagramPostActor`), because the reel scraper only takes profiles.
 - `scrape`: videos per account, sorting, subtitles/transcripts, skip pinned/paid posts, per-run Apify spend cap, or `fixtures` to skip Apify.
-- `product`: name, type, description, key benefits, audience, niche, image URLs or local paths (used as Higgsfield references), brand voice, CTA, forbidden claims.
+- `product`: name, type, description, key benefits, audience, niche, image URLs or local paths (used as Higgsfield references), brand voice, CTA, forbidden claims, and `screenRecordings` (below).
+- `product.screenRecordings`: `[{ id, path, description, startSeconds? }]`, real clips of your app. The writer gets each id, its description and its usable length, and sets `screenRecording` on any shot that shows the app full-frame. Render then uses that clip instead of calling Higgsfield, in every mode, so it costs nothing. The clip is cropped to 9:16, muted and trimmed to the shot, and a shot is never longer than its clip. Recordings must be local files outside `runs/`. Missing files are skipped with a warning, and those beats are generated instead. See `assets/tenk/screens/README.md` for what to record.
 - `ranking.weights`: views, likes, comments, shares, likeCommentRatio, shareCommentRatio, engagementRate, outlier. Also `normalizeWithin` (all | platform | account), `minViews`, `maxAgeDays`, duration limits, `minOutlier` (only select videos at least this many times the account's median views) and `skipRecreated` (default true: skip videos already recreated for this product).
 - `topN`: how many top videos to recreate.
 - `analyzer`: auto | claude-frames | twelvelabs | stub. `auto` picks TwelveLabs when its key is set, because Pegasus hears the audio.
@@ -95,6 +103,12 @@ A watchlist runs several configs (each one: tracked accounts plus the product to
 
 For each video: views, likes, comments, shares, like:comment, share:comment, engagement rate ((likes + comments + shares) ÷ followers, or ÷ views when followers are unknown), and **outlier score** (views ÷ the account's median views). Counts are log-compressed. Each feature becomes a 0–1 percentile within its group (by default per platform, so TikTok views and IG plays aren't compared directly). The score is the weighted mean ×100, and features a source doesn't expose (IG shares without the add-on) drop out of the mean. Outlier score has the highest default weight. A video doing 6x its account's usual numbers says more about the format than a big account's average post. The same video cross-posted to both platforms is selected only once.
 
+## Configs
+
+- `config/example.json`: a language-learning app (fictional), tracked accounts.
+- `config/example-tiktok-shop.json`, `config/bloom-tiktok-shop.json`: physical products.
+- `config/tenk.json`: tenk, Michael's workout tracker. It has eight screen recordings to record into `assets/tenk/screens/`, and four tracked gym-app accounts whose handles are **unverified**: check them on TikTok and Instagram before a real scrape.
+
 ## Recreation rules
 
 These are enforced in prompts and, where possible, in code:
@@ -102,7 +116,7 @@ These are enforced in prompts and, where possible, in code:
 1. **Copy the format closely**: same hook pattern, beat order, pacing (shot count and durations), shot composition, on-screen text style and overall look.
 2. **New words**: the script is adapted to your product, close in structure and tone, never copied word for word.
 3. **New AI presenters**: never the original creator's likeness. Creator frames are never sent as references. `assertAllowedReference` rejects TikTok/Instagram/Apify-hosted media and anything inside `runs/` (downloads, extracted frames). Only your product images and a generated presenter still are used.
-4. **No original footage or audio** in the output. Source videos are downloaded only for analysis, are gitignored, and never enter the render.
+4. **No original footage or audio** in the output. The only real footage allowed is your own screen recordings (`assertOwnFootage` rejects URLs and anything in `runs/`). Source videos are downloaded only for analysis, are gitignored, and never enter the render.
 5. **Label it**: add the platform's AI-generated content label when you post. Each script ends with a reminder.
 
 ## Costs (rough, October 2026)
@@ -139,6 +153,9 @@ Every run writes `costs.json`. Higgsfield entries use the `/estimate` endpoint w
 - The live Claude, TwelveLabs and Higgsfield paths compile and are unit-tested against a fake Higgsfield server, but haven't been run against the real services yet (keys pending).
 
 ## Next steps
+
+- Record the tenk screen recordings, verify the tenk account handles, and do a first real `link` run.
+- Read picked links from a shared queue (a Notion database) so an always-on agent can run `link` on new rows.
 
 - Sources: **Meta Ad Library** (reuse the `apify/facebook-ads-scraper` flow from the reference project) and **TikTok Creative Center** top videos.
 - Discovery: hashtag/keyword search (the TikTok scraper's `hashtags` / `searchQueries`, the IG hashtag scraper) to find winning accounts automatically.
