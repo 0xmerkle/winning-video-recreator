@@ -85,10 +85,12 @@ export const SlideReviewSchema = z.object({
 export type SlideReview = z.infer<typeof SlideReviewSchema>;
 
 export async function reviewSlides(ctx: RunContext, plan: SlidePlan, slides: { index: number; png: string }[]): Promise<{ review: SlideReview; model: string }> {
+    const mascot = ctx.config.slides.mascot;
+    const characterRule = plan.mode === 'character' && mascot ? ` This is a character post: every "character" slide must show the same mascot, ${mascot.description}, in the style "${mascot.style}". For those slides, looksReal grades whether the mascot is on-model and cleanly drawn (fail if it's a different character, has extra limbs, or its colours or headband change), not photo realism.` : '';
     const content: ContentPart[] = [
         {
             type: 'text',
-            text: `QA a TikTok photo slideshow before anyone sees it. Grade each slide against its plan and the rules: text readable at phone size, never over a face or the main subject, spelled exactly as planned, no AI artifacts, photos that pass as real phone photos, nothing that reads like an ad, and the app shown only through real screenshots. Then judge the set: does slide 1 make you swipe, does each slide deliver, does it look like one post (shared look: ${plan.look}). Be strict but fair; "warn" is for things a viewer might notice, "fail" for things that would make us not post it.`,
+            text: `QA a TikTok photo slideshow before anyone sees it. Grade each slide against its plan and the rules: text readable at phone size, never over a face or the main subject, spelled exactly as planned, no AI artifacts, photos that pass as real phone photos, nothing that reads like an ad, and the app shown only through real screenshots. Then judge the set: does slide 1 make you swipe, does each slide deliver, does it look like one post (shared look: ${plan.look}). Be strict but fair; "warn" is for things a viewer might notice, "fail" for things that would make us not post it.${characterRule}`,
         },
     ];
     for (const s of slides) {

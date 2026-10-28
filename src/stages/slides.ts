@@ -8,7 +8,7 @@
  * Backgrounds are cached by request, so editing text or re-rendering never pays for a photo twice.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { claudeStructured } from '../lib/claude.js';
@@ -19,7 +19,7 @@ import { downloadFile } from '../lib/http.js';
 import type { CheckResult } from '../qa/checks.js';
 import { SumeClient } from '../render/sume.js';
 import { addCost, readCosts, readJson, readJsonIfExists, type RunContext, sumCosts, writeJson, writeText } from '../run.js';
-import { assertGenerated, backgroundPrompt, type Picked, type Pin, pickReferences, requestHash, searchPins, takesReferences } from '../slides/backgrounds.js';
+import { assertGenerated, assertReferenceLive, backgroundPrompt, characterPrompt, type Picked, type Pin, pickReferences, requestHash, searchPins, takesReferences } from '../slides/backgrounds.js';
 import { withChrome, type ChromePage } from '../slides/chrome.js';
 import { composeSlide, contactSheet, layoutProblems, type SlideBackground, type SlideMetrics, type SlideStyle } from '../slides/compose.js';
 import { buildSlidesPrompt, formatBrief, normalizePlan, renderSlidesMarkdown, SLIDES_SYSTEM_PROMPT } from '../slides/plan.js';
@@ -77,7 +77,8 @@ function blocksFor(layout: SlideLayout | null, slide: Slide): TextBlock[] {
 }
 
 /** Plans a slideshow from a topic. Costs one Claude call; renders a free preview. */
-export async function slidesPlanStage(ctx: RunContext, input: { topic: string; note?: string; icp?: string; style?: string; source?: string }): Promise<SlidesPlanResult> {
+export async function slidesPlanStage(ctx: RunContext, input: { topic: string; note?: string; icp?: string; style?: string; source?: string; character?: boolean }): Promise<SlidesPlanResult> {
+    let character = Boolean(input.character);
     if (!hasSecret('OPENROUTER_API_KEY')) throw new Error('slides plan needs OPENROUTER_API_KEY');
     if (!input.topic.trim() && !input.source) throw new Error('slides plan needs a topic or a source slideshow (--from)');
     // A remake: read the source slideshow's format first and plan in that format.
@@ -90,9 +91,11 @@ export async function slidesPlanStage(ctx: RunContext, input: { topic: string; n
         await addCost(ctx, { service: 'scrapecreators', item: `slides source: ${sc.credits} credits`, usd: 0, estimated: true });
         const files = await downloadSlides(s, join(ctx.dir, 'slides', 'source'));
         const { format: f } = await analyzeSlideshow(ctx, s, files);
+        // A cartoon source becomes a mascot post when we have a mascot.
+        if (f.mode === 'character' && ctx.config.slides.mascot) character = true;
         await writeJson(ctx, 'slides/source.json', { source: { ...s, images: s.images.length }, format: f });
         await writeText(ctx, 'slides/source.md', renderSourceMarkdown(s, f));
-        format = formatBrief(s, f);
+        format = formatBrief(s, f, { character });
         source = { url: s.url, handle: s.handle, views: s.views, saves: s.saves, mode: f.mode, hookPattern: f.hookPattern };
         ctx.log.info(`Source @${s.handle}: ${f.mode}, "${f.hookPattern}", ${f.slides.length} slides`);
     }
@@ -100,7 +103,7 @@ export async function slidesPlanStage(ctx: RunContext, input: { topic: string; n
     ctx.log.info(`Planning a slideshow: ${topic}`);
     const res = await claudeStructured(ctx, {
         system: SLIDES_SYSTEM_PROMPT,
-        content: [{ type: 'text', text: buildSlidesPrompt(ctx.config.product, { ...input, topic, format }, ctx.config) }],
+        content: [{ type: 'text', text: buildSlidesPrompt(ctx.config.product, { ...input, topic, format, character }, ctx.config) }],
         schema: SlidePlanSchema,
         label: 'slides plan',
     });
@@ -172,7 +175,10 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
     const cfg = ctx.config.slides;
     const before = sumCosts(await readCosts(ctx));
     const manifest = (await readJsonIfExists<BackgroundManifest>(ctx, 'slides/backgrounds.json')) ?? {};
-    const keyOf = (s: Slide) => requestHash({ m: cfg.imageModel, b: s.background, look: plan.look, phone: cfg.phoneLook });
+    const keyOf = (s: Slide) =>
+        s.background.source === 'character'
+            ? requestHash({ m: cfg.imageModel, b: s.background, mascot: cfg.mascot })
+            : requestHash({ m: cfg.imageModel, b: s.background, look: plan.look, phone: cfg.phoneLook });
     const todo = plan.slides.filter((s) => s.background.source !== 'screenshot' && !(manifest[String(s.index)]?.key === keyOf(s) && existsSync(manifest[String(s.index)]?.file ?? '')));
     const reused = plan.slides.filter((s) => s.background.source !== 'screenshot').length - todo.length;
 
@@ -201,17 +207,24 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
         } else ctx.log.warn('No SCRAPECREATORS_API_KEY: Pinterest-reference slides use the prompt alone');
     }
 
+    const mascot = cfg.mascot;
+    if (todo.some((s) => s.background.source === 'character')) {
+        if (!mascot) throw new Error('This plan has character slides but the config has no slides.mascot');
+        await assertReferenceLive(mascot.referenceUrl);
+    }
     const sume = new SumeClient();
     await mkdir(join(ctx.dir, 'slides', 'backgrounds'), { recursive: true });
     await mapLimit(todo, ctx.config.render.concurrency, async (slide) => {
+        const isCharacter = slide.background.source === 'character' && mascot;
         const picked = refs.get(slide.index);
-        const chosen = picked?.pins ?? [];
+        const chosen = isCharacter ? [] : (picked?.pins ?? []);
         // Text-only models can't take the pins; they get Claude's description of them instead.
         const withImages = chosen.length > 0 && takesReferences(cfg.imageModel);
-        const prompt = backgroundPrompt(plan, slide, { withImages, borrow: picked?.borrow });
+        const prompt = isCharacter ? characterPrompt(slide, mascot) : backgroundPrompt(plan, slide, { withImages, borrow: picked?.borrow });
+        const references = isCharacter ? [mascot.referenceUrl] : withImages ? chosen.map((p) => p.ref) : [];
         const key = keyOf(slide);
         const { url } = await sume.image(
-            { model: cfg.imageModel, prompt, aspect_ratio: '9:16', references: withImages ? chosen.map((p) => p.ref) : [] },
+            { model: cfg.imageModel, prompt, aspect_ratio: '9:16', references },
             `${ctx.runId}-slide-${slide.index}-${key}`,
             { pollMs: ctx.config.render.pollIntervalMs, timeoutMs: ctx.config.render.timeoutMs },
         );
@@ -220,8 +233,9 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
         const raw = join(ctx.dir, 'slides', 'backgrounds', `slide-${nn(slide.index)}.raw.png`);
         await downloadFile(url, raw);
         const file = join(ctx.dir, 'slides', 'backgrounds', `slide-${nn(slide.index)}.jpg`);
-        if (cfg.phoneLook) await phoneLook(raw, file);
-        else await rename(raw, file);
+        // The phone-camera finish is for photos; illustrations stay clean.
+        if (cfg.phoneLook && !isCharacter) await phoneLook(raw, file);
+        else await ffmpeg(['-i', raw, '-q:v', '3', file]);
         manifest[String(slide.index)] = { file, key, url, prompt, refs: chosen.map((p) => ({ pin: p.id, url: p.ref, query: p.query })), usd: ctx.config.budget.usdPerImage, at: new Date().toISOString() };
         await writeJson(ctx, 'slides/backgrounds.json', manifest);
         ctx.log.info(`Slide ${slide.index}: background ready${chosen.length ? ` (mood from ${chosen.length} pin(s))` : ''}`);

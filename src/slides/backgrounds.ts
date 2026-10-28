@@ -110,6 +110,25 @@ export function backgroundPrompt(plan: SlidePlan, slide: Slide, picked: { withIm
     ].join(' ');
 }
 
+/** A character-mode slide: the approved mascot (passed as the reference image) doing what the slide needs. */
+export function characterPrompt(slide: Slide, mascot: { description: string; style: string; background: string }): string {
+    return [
+        `The exact same character as in the reference image: ${mascot.description}. Keep its design, colours, proportions and accessories identical; only its pose and expression change.`,
+        slide.background.prompt.trim(),
+        `Style: ${mascot.style}. Background: ${mascot.background}; nothing else in the scene beyond the props named.`,
+        `Keep the ${slide.background.textSpace} third of the frame empty for text.`,
+        'Vertical 9:16. No text, letters, numbers, logos or watermarks anywhere in the image.',
+    ].join(' ');
+}
+
+/** The mascot reference must be a live public link (Sume takes references only by URL). */
+export async function assertReferenceLive(url: string): Promise<void> {
+    const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0', 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (!res || (res.status !== 200 && res.status !== 206)) {
+        throw new Error(`The mascot reference link no longer works (${res ? res.status : 'unreachable'}): ${url}. Host the approved mascot image (slides.mascot.referencePath) at a public HTTPS link and update slides.mascot.referenceUrl.`);
+    }
+}
+
 export const requestHash = (body: unknown) => createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16);
 
 /** Refuses an output that is really a Pinterest image (a reference must never become the background). */

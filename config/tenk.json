@@ -134,5 +134,14 @@
   "claude": {
     "model": "anthropic/claude-sonnet-5.5",
     "effort": "medium"
+  },
+  "slides": {
+    "mascot": {
+      "description": "the tenk mascot: a small, round, fern-green creature shaped like a soft bean, with big glossy dark-brown eyes, pink cheeks, a small happy smile, short stubby arms and legs, and a soft apricot-orange headband",
+      "style": "a cute 3D cartoon mascot render, soft rounded shapes, smooth matte-glossy material, simple and clean, like a beloved app mascot",
+      "background": "a plain, flat, very light grey background with a soft floor shadow",
+      "referenceUrl": "https://media.sume.com/artifacts/artf_gKTWym-HGyaOey6_jBJeBYUKEEwCfAWQ/images.png",
+      "referencePath": "assets/tenk/mascot/mascot.png"
+    }
   }
 }

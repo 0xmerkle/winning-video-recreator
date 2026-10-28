@@ -29,10 +29,24 @@ Backgrounds must look like ordinary photos real people took on their phones and 
 Text style: choose "plain" (smaller white text with a soft shadow, the most common look on top slideshows) for darker or calmer photos, "outline" (white text, thin black outline) when the photos have calm areas, or "box" (black text on white rounded boxes) when the photos are busy or the slides carry more words. One style for the whole post.
 - Use our real screenshots (by id) whenever a slide shows the app. Never ask for a generated phone screen.
 
+Mode: set "mode" to what the brief asks for ("photo" unless it says character mode). Everything above about photos applies to photo mode.
+
 Also write the caption (in the same voice; it can mention the product lightly at the end) and hashtags, and complianceNotes that always include a reminder to add the platform's AI-generated content label (the photos are generated).`;
 
+/** What the planner needs for character mode: our mascot and how its slides work. */
+export function characterBrief(mascot: NonNullable<Config['slides']['mascot']>): string {
+    return [
+        'CHARACTER MODE: this slideshow stars our recurring mascot, not photos. Set mode "character".',
+        `- The mascot: ${mascot.description}. Look: ${mascot.style}. Every character slide is drawn from the same reference image, so describe only what it does, never its design.`,
+        `- Every slide except the one optional screenshot slide uses background.source "character". Its prompt says the mascot's pose, expression and at most one or two simple props (a dumbbell, a bench, a water bottle, a towel, a bed, an iPhone held with its screen turned away), on ${mascot.background}. No scenery, no other characters, no text.`,
+        '- Teaching posts: the mascot demonstrates each point (doing the exercise, the right and wrong way side by side is fine). Story posts: the mascot lives through it (nervous at the door, proud after the set), and its expression carries the emotion.',
+        '- Vary the pose and expression on every slide, and keep the mascot in the lower half or to one side so the text has the top. textSpace is usually "top".',
+        '- Text style: "dark" (bold black text straight on the light background), like popular cartoon slideshows. Bold, short lines; the hook can be big (size 0.085-0.1).',
+    ].join('\n');
+}
+
 /** The "copy this format" brief for a remake of a slideshow that's working. */
-export function formatBrief(source: SourceSlideshow, f: SlideFormat): string {
+export function formatBrief(source: SourceSlideshow, f: SlideFormat, opts: { character?: boolean } = {}): string {
     return [
         `Copy the FORMAT of this slideshow, which is working (@${source.handle}: ${source.views.toLocaleString('en-US')} views, ${source.saves.toLocaleString('en-US')} saves). Its breakdown (JSON):`,
         JSON.stringify(f, null, 2),
@@ -40,18 +54,23 @@ export function formatBrief(source: SourceSlideshow, f: SlideFormat): string {
         'How to copy it:',
         '- Same hook pattern, same number of slides (±1), the same job for each slide in the same order, the same amount of text per slide and the same text placement. Pick the text style closest to theirs.',
         "- New words for our product and our ICP. Never reuse their sentences or their exact hook; keep the rhythm.",
-        '- Visuals: we can only make ordinary iPhone photos and show our real app screenshots. If the source uses a cartoon character, app icons or other graphics, keep its structure and use photos instead, and say so in complianceNotes.',
+        opts.character
+            ? "- Visuals: use character mode with our mascot (see CHARACTER MODE), in place of the source's character or photos. App icons and other graphics become mascot slides or the one screenshot slide."
+            : '- Visuals: we can only make ordinary iPhone photos and show our real app screenshots. If the source uses a cartoon character, app icons or other graphics, keep its structure and use photos instead, and say so in complianceNotes.',
         "- Never mention or show the source creator, their brand or the apps they feature.",
     ].join('\n');
 }
 
-export function buildSlidesPrompt(product: Product, input: { topic: string; note?: string; icp?: string; style?: string; format?: string }, config: Config): string {
+export function buildSlidesPrompt(product: Product, input: { topic: string; note?: string; icp?: string; style?: string; format?: string; character?: boolean }, config: Config): string {
+    const mascot = config.slides.mascot;
+    if (input.character && !mascot) throw new Error('Character mode needs slides.mascot in the config');
     // No CTA line: slideshows end on the story, not on "link in bio".
     const { screenRecordings: _r, screenshots, images: _i, cta: _c, ...productForPrompt } = product;
     return [
         `Topic: ${input.topic}`,
         ...(input.note ? [`Note from Michael: ${input.note}`] : []),
         ...(input.style?.trim() ? ['', `Michael's standing style notes (follow every one, in every slideshow):\n${input.style.trim()}`] : []),
+        ...(input.character && mascot ? ['', characterBrief(mascot)] : []),
         ...(input.format ? ['', input.format] : []),
         '',
         `Who we're talking to (ICP):\n${input.icp?.trim() || product.audience || '(not given; write for a broad audience)'}`,
@@ -97,6 +116,9 @@ export function normalizePlan(plan: SlidePlan, config: Config): { plan: SlidePla
     let screens = 0;
     const slides = unifyNumbering(plan.slides.slice(0, config.slides.maxSlides)).map((s, i) => {
         let background = { ...s.background, prompt: iphoneWording(s.background.prompt) };
+        // The mode decides the visuals: character posts draw the mascot, photo posts never do.
+        if (plan.mode === 'character' && background.source !== 'screenshot') background = { ...background, source: 'character', pinterestQuery: '' };
+        if (plan.mode !== 'character' && background.source === 'character') background = { ...background, source: 'generate' };
         if (background.source === 'screenshot' && !ids.has(background.screenshot)) {
             notes.push(`slide ${i + 1}: unknown screenshot "${background.screenshot}", so it gets a generated photo`);
             background = { ...background, source: 'generate', screenshot: '' };

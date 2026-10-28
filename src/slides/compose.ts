@@ -18,9 +18,9 @@ export const FRAME = { width: 1080, height: 1920 };
 export const PHONE = { top: 0.29, height: 0.56 };
 const MIN_FONT = 0.03;
 
-export type TextStyle = 'outline' | 'box' | 'plain';
+export type TextStyle = 'outline' | 'box' | 'plain' | 'dark';
 // Box lines sit close enough that their padded boxes touch, like TikTok's joined text background.
-const LINE_HEIGHT: Record<TextStyle, number> = { outline: 1.16, box: 1.3, plain: 1.22 };
+const LINE_HEIGHT: Record<TextStyle, number> = { outline: 1.16, box: 1.3, plain: 1.22, dark: 1.12 };
 
 export type SlideFont = 'poppins' | 'tiktok-sans';
 
@@ -85,7 +85,7 @@ export function slideHtml(bg: SlideBackground, blocks: TextBlock[], style: Slide
 ${fontFaces(style.fontsDir, style.font)}
 html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#111}
 .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.blur{filter:blur(48px) brightness(${style.textStyle === 'plain' ? '.5' : '.8'}) saturate(1.05) sepia(.15);transform:scale(1.2)}
+.blur{filter:blur(48px) brightness(${style.textStyle === 'plain' ? '.5' : style.textStyle === 'dark' ? '1.15' : '.8'}) saturate(${style.textStyle === 'dark' ? '.6' : '1.05'}) sepia(.15);transform:scale(1.2)}
 .phone{position:absolute;left:50%;transform:translateX(-50%);top:${(PHONE.top * H).toFixed(0)}px;height:${(PHONE.height * H).toFixed(0)}px;border-radius:56px;box-shadow:0 30px 90px rgba(0,0,0,.5)}
 .ph{background:linear-gradient(160deg,#3a4150,#14161b)}
 .label{position:absolute;left:70px;right:150px;bottom:420px;color:#9aa3b2;font:500 30px/1.3 -apple-system,Helvetica,Arial,sans-serif}
@@ -96,7 +96,10 @@ ${
 .t span{padding:.13em .38em;border-radius:.3em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .t .bgl{background:#fff;color:transparent}
 .t .fg{position:absolute;inset:0}`
-        : style.textStyle === 'plain'
+        : style.textStyle === 'dark'
+          ? // Cartoon slideshows: bold black text straight on the light background, no box or outline.
+            `.t{color:#111;font-weight:700;letter-spacing:-0.01em}`
+          : style.textStyle === 'plain'
           ? // The look of most top slideshows: smaller white text, medium weight, only a soft shadow for contrast.
             `.t{color:#fff;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.55),0 2px 14px rgba(0,0,0,.35)}`
           : `.t{color:#fff;font-weight:700;letter-spacing:-0.005em;paint-order:stroke fill;-webkit-text-stroke-color:#000}`

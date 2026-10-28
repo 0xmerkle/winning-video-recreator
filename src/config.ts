@@ -179,11 +179,24 @@ export const ConfigSchema = z.object({
             /** Sume Image Router model for slide backgrounds (same catalog id as render.sumeImageModel). */
             imageModel: z.string().default('nano-banana-2.1'),
             /** auto lets the planner choose per post; outline = white with a black outline; box = black on white boxes. */
-            textStyle: z.enum(['auto', 'outline', 'box', 'plain']).default('auto'),
+            textStyle: z.enum(['auto', 'outline', 'box', 'plain', 'dark']).default('auto'),
             font: z.enum(['poppins', 'tiktok-sans']).default('poppins'),
             fontsDir: z.string().default('assets/fonts'),
             /** Light phone-camera finish on generated photos (grain, slight softness, JPEG), so they look less AI-clean. */
             phoneLook: z.boolean().default(true),
+            /**
+             * The recurring character for character-mode slideshows. Every character slide is generated from referenceUrl
+             * (a public HTTPS image of the approved design), so the mascot stays on-model. referencePath is the local copy.
+             */
+            mascot: z
+                .object({
+                    description: z.string().min(1),
+                    style: z.string().min(1),
+                    background: z.string().default('a plain, flat, very light grey background'),
+                    referenceUrl: z.string().url(),
+                    referencePath: z.string().min(1),
+                })
+                .optional(),
             minSlides: z.number().int().min(2).default(5),
             maxSlides: z.number().int().min(2).max(10).default(7),
             /** Spending cap for one slideshow's backgrounds. */

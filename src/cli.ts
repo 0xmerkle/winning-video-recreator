@@ -49,6 +49,7 @@ Options:
       --new             Force a new run for a stage command
       --from <stage>    With "all": resume from this stage on --run/latest
       --from <url>      With "slides plan": remake this TikTok slideshow's format for tenk (--topic optional)
+      --character       With "slides plan": a character post starring the mascot (slides.mascot)
       --mode <m>        Override render.mode: mock | draft | final
       --analyzer <a>    Override analyzer: auto | claude-frames | twelvelabs | stub
       --writer <w>      Override recreate.writer: auto | claude | stub
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
             topic: { type: 'string' },
             icp: { type: 'string' },
             style: { type: 'string' },
+            character: { type: 'boolean', default: false },
             slide: { type: 'string' },
             block: { type: 'string' },
             text: { type: 'string' },
@@ -190,7 +192,7 @@ async function main(): Promise<void> {
             const style = values.style && existsSync(values.style) ? await readFile(values.style, 'utf8') : undefined;
             const ctx = await createRun(config);
             ctx.log.info(`Run ${ctx.runId} -> ${ctx.dir}`);
-            const r = await slidesPlanStage(ctx, { topic: values.topic ?? '', note: values.note, icp, style, source: values.from });
+            const r = await slidesPlanStage(ctx, { topic: values.topic ?? '', note: values.note, icp, style, source: values.from, character: values.character });
             print({ runId: ctx.runId, ...r }, `Run ${ctx.runId}\n${r.stored.plan.title}: ${r.stored.plan.slides.length} slides (${r.photos} photos). Render estimate $${r.estimatedUsd.toFixed(2)}.\nPlan: ${ctx.dir}/slides/plan.md\nPreview: ${r.previewSheet}`);
             return;
         }

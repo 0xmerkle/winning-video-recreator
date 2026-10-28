@@ -14,10 +14,10 @@ import { parseConfig } from '../src/config.js';
 import { silentLogger } from '../src/lib/log.js';
 import { imageUrls, SumeClient } from '../src/render/sume.js';
 import { createRun, readCosts, readJson } from '../src/run.js';
-import { assertGenerated, backgroundPrompt, pinsFromSearch, takesReferences } from '../src/slides/backgrounds.js';
+import { assertGenerated, backgroundPrompt, characterPrompt, pinsFromSearch, takesReferences } from '../src/slides/backgrounds.js';
 import { withChrome } from '../src/slides/chrome.js';
 import { composeSlide, fontFaces, layoutProblems, type SlideMetrics, slideHtml } from '../src/slides/compose.js';
-import { buildSlidesPrompt, formatBrief, iphoneWording, normalizePlan, unifyNumbering } from '../src/slides/plan.js';
+import { buildSlidesPrompt, characterBrief, formatBrief, iphoneWording, normalizePlan, unifyNumbering } from '../src/slides/plan.js';
 import { type SlideFormat, slideshowFromScrape } from '../src/slides/source.js';
 import type { SlideLayout, SlidePlan, TextBlock } from '../src/slides/schema.js';
 import { decideSlides, slidesEditStage, slidesPlanStage, slidesRenderStage } from '../src/stages/slides.js';
@@ -52,7 +52,7 @@ afterEach(() => {
 const block = (over: Partial<TextBlock> = {}): TextBlock => ({ text: 'Three things I wish I knew before my first gym day', x: 0.08, y: 0.25, width: 0.76, anchor: 'top', align: 'center', size: 0.085, maxLines: 4, ...over });
 
 const plan: SlidePlan = {
-    title: 'First gym day', angle: 'beginners feel lost', hookPattern: 'things I wish I knew', look: 'a normal commercial gym under overhead fluorescents', textStyle: 'outline',
+    title: 'First gym day', angle: 'beginners feel lost', hookPattern: 'things I wish I knew', look: 'a normal commercial gym under overhead fluorescents', mode: 'photo', textStyle: 'outline',
     slides: [
         { index: 1, role: 'hook', purpose: 'hook', background: { source: 'pinterest-ref', prompt: 'empty bright gym at sunrise', pinterestQuery: 'gym morning light', screenshot: '', textSpace: 'top' }, text: [block()] },
         { index: 2, role: 'body', purpose: 'tip', background: { source: 'generate', prompt: 'a water bottle on a bench', pinterestQuery: '', screenshot: '', textSpace: 'top' }, text: [block({ text: 'You only need 3 exercises to start.', size: 0.06, maxLines: 5 })] },
@@ -60,6 +60,8 @@ const plan: SlidePlan = {
     ],
     caption: 'save this for day one', hashtags: ['#gymtok'], complianceNotes: ['Add the AI-generated label'],
 };
+
+const MASCOT = { description: 'a small round fern-green creature with an apricot headband', style: 'cute 3D cartoon mascot', referenceUrl: 'https://media.sume.test/mascot.png', referencePath: 'assets/tenk/mascot/mascot.png' };
 
 function config(over: Record<string, unknown> = {}) {
     return parseConfig({
@@ -195,6 +197,42 @@ describe('slides pieces', () => {
     });
 });
 
+describe('character mode', () => {
+    it('briefs the planner on the mascot only in character mode, and needs a mascot', () => {
+        const withMascot = config({ slides: { chromePath: CHROME, mascot: MASCOT } });
+        const p = buildSlidesPrompt(withMascot.product, { topic: 't', character: true }, withMascot);
+        expect(p).toContain(characterBrief(withMascot.slides.mascot!));
+        expect(p).toContain('CHARACTER MODE');
+        expect(buildSlidesPrompt(withMascot.product, { topic: 't' }, withMascot)).not.toContain('CHARACTER MODE');
+        expect(() => buildSlidesPrompt(config().product, { topic: 't', character: true }, config())).toThrow(/slides.mascot/);
+    });
+
+    it('turns photo slides into mascot slides in character mode, and back in photo mode', () => {
+        const c = config({ slides: { chromePath: CHROME, mascot: MASCOT } });
+        const char = normalizePlan({ ...plan, mode: 'character' }, c).plan;
+        expect(char.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'screenshot']);
+        expect(char.slides[0]?.background.pinterestQuery).toBe('');
+        const photo = normalizePlan({ ...plan, slides: [{ ...plan.slides[0]!, background: { ...plan.slides[0]!.background, source: 'character' } }] }, c).plan;
+        expect(photo.slides[0]?.background.source).toBe('generate');
+    });
+
+    it('asks for the same character as the reference, only the pose changing', () => {
+        const p = characterPrompt({ ...plan.slides[0]!, background: { ...plan.slides[0]!.background, source: 'character', prompt: 'curling a tiny dumbbell, proud' } }, { ...MASCOT, background: 'plain light grey' });
+        expect(p).toContain('The exact same character as in the reference image: a small round fern-green creature');
+        expect(p).toContain('only its pose and expression change');
+        expect(p).toContain('curling a tiny dumbbell, proud');
+        expect(p).toContain('Background: plain light grey');
+        expect(p).toContain('No text, letters');
+    });
+
+    it('draws the dark look as bold black text with no box or outline', () => {
+        const html = slideHtml({ kind: 'placeholder', label: 'x' }, [block()], { textStyle: 'dark', font: 'poppins', fontsDir: 'f' });
+        expect(html).toContain('.t{color:#111;font-weight:700');
+        expect(html).not.toContain('-webkit-text-stroke-color');
+        expect(html).not.toContain('class="bgl"');
+    });
+});
+
 describe("Michael's slideshow rules", () => {
     it('says iPhone wherever a photo prompt means a phone', () => {
         expect(iphoneWording('Phone snapshot of a bench, a phone on the floor, two smartphones')).toBe('iPhone snapshot of a bench, an iPhone on the floor, two iPhones');
@@ -226,7 +264,7 @@ describe("Michael's slideshow rules", () => {
 });
 
 describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () => {
-    function stub() {
+    function stub(planReply: SlidePlan = plan) {
         const calls = { claude: [] as string[], images: [] as Record<string, unknown>[], pins: 0 };
         process.env.OPENROUTER_API_KEY = 'k';
         process.env.SUME_API_KEY = 'k';
@@ -240,7 +278,7 @@ describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () 
                 const system = JSON.parse(String(init?.body)).messages[0].content as string;
                 const kind = system.includes('photo editor') ? 'pick' : system.includes('placing text') ? 'place' : system.includes('reviewing a slideshow') ? 'qa' : 'plan';
                 calls.claude.push(kind);
-                if (kind === 'plan') return claude(plan);
+                if (kind === 'plan') return claude(planReply);
                 if (kind === 'pick') return claude({ slides: [{ index: 1, pins: ['q1p1-000001'], borrow: 'chest-height phone angle' }] });
                 if (kind === 'place') return claude({ slides: [{ index: 1, blocks: [{ x: 0.1, y: 0.4, width: 0.7, anchor: 'top', align: 'center', size: 0.08 }], why: 'sky' }, { index: 2, blocks: [{ x: 0.08, y: 0.2, width: 0.76, anchor: 'top', align: 'left', size: 0.06 }], why: 'wall' }] });
                 return claude({ slides: plan.slides.map((s) => ({ index: s.index, readable: 'pass', textPlacement: 'pass', typos: [], followsPlan: 'pass', looksReal: 'pass', organic: 'pass', artifacts: [], artifactSeverity: 'none', evidence: 'ok', regenerate: false, fixHint: '' })), setFlow: { verdict: 'pass', evidence: 'flows' }, summary: 'good' });
@@ -256,6 +294,7 @@ describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () 
             }
             if (url.startsWith('https://sume.test/v1/jobs/') && url.endsWith('/status')) return json({ data: { sume_status: 'completed' } });
             if (url.startsWith('https://sume.test/v1/jobs/')) return json({ data: { result: { artifacts: [{ url: `https://media.sume.test/img/${url.split('/')[5]}.png`, type: 'image' }] } } });
+            if (url === MASCOT.referenceUrl) return new Response('x', { status: 206 });
             if (url.startsWith('https://media.sume.test/')) return new Response(readFileSync(photoPng));
             throw new Error(`unexpected fetch ${url}`);
         });
@@ -301,6 +340,32 @@ describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () 
         expect(calls.images).toHaveLength(2);
         expect(calls.pins).toBe(1);
         expect((await readJson<SlideLayout>(ctx, 'slides/layout.json'))['1']).toMatchObject({ source: 'manual', blocks: [{ y: 0.3, text: 'Day one, simplified' }] });
+    });
+
+    it('draws character slides from the mascot reference, with no Pinterest and no photo grain', async () => {
+        const characterPlan: SlidePlan = {
+            ...plan, mode: 'character', textStyle: 'dark',
+            slides: [
+                { ...plan.slides[0]!, background: { source: 'character', prompt: 'waving nervously at a gym door', pinterestQuery: '', screenshot: '', textSpace: 'top' } },
+                { ...plan.slides[1]!, background: { source: 'pinterest-ref', prompt: 'curling a tiny dumbbell, proud', pinterestQuery: 'gym', screenshot: '', textSpace: 'top' } },
+                plan.slides[2]!,
+            ],
+        };
+        const calls = stub(characterPlan);
+        const ctx = await createRun(config({ slides: { chromePath: CHROME, mascot: MASCOT } }), { root: join(dir, 'runs-char'), log: silentLogger });
+        const planned = await slidesPlanStage(ctx, { topic: 'first gym day', character: true });
+        // The mode decides the visuals: the planner's stray pinterest-ref slide becomes a mascot slide.
+        expect(planned.stored.plan.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'screenshot']);
+        await slidesRenderStage(ctx);
+        expect(calls.pins).toBe(0);
+        expect(calls.images).toHaveLength(2);
+        for (const body of calls.images) {
+            expect(body.image_urls).toEqual([MASCOT.referenceUrl]);
+            expect(String(body.prompt)).toContain('The exact same character as in the reference image');
+        }
+        const bgs = await readJson<Record<string, { file: string }>>(ctx, 'slides/backgrounds.json');
+        expect(bgs['1']?.file).toMatch(/\.jpg$/);
+        expect(calls.claude).toContain('qa');
     });
 
     it('refuses to render over the per-set cap before spending anything', async () => {
