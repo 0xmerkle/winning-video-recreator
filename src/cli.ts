@@ -12,6 +12,7 @@ import { createRun, latestRunId, openRun, readCosts, RUNS_ROOT, sumCosts } from 
 import { parseLink } from './sources/links.js';
 import { fixStage, renderFixMarkdown } from './stages/fix.js';
 import { qaStage, renderQaMarkdown } from './stages/qa.js';
+import { renderSlidesQaMarkdown, slidesEditStage, slidesPlanStage, slidesQaStage, slidesRenderStage } from './stages/slides.js';
 
 const HELP = `winning-video-recreator (wvr)
 
@@ -29,6 +30,13 @@ Commands:
   fix                 Rewrite only the shots QA flagged (videos/<id>/qa/<mode>/qa.json) with Claude, keeping
                       every other shot identical so its clip is reused. Backs up the shot list, prints the
                       changes and the re-render estimate. Never renders
+  slides plan         Plan a TikTok photo slideshow from --topic (Claude): runs/<id>/slides/plan.md, a free
+                      preview (preview/sheet.png) and the render estimate. A new run
+  slides render       Make the photos (Sume, Pinterest pins as mood references only), place the text on
+                      them, compose final/slide-NN.png and run QA (slides/qa/qa.md). Spends money
+  slides edit         Change one text block by hand (--slide n [--block n] --text/--x/--y/--width/--size/
+                      --align/--anchor) and re-compose. Free
+  slides qa           Re-run QA on the finished slides
   summary             Rewrite runs/<id>/summary.md
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
@@ -53,7 +61,12 @@ Options:
       --no-vision       With "qa": deterministic checks only (free)
       --shots <list>    With "fix": rewrite these shots (e.g. 2,3) instead of QA's list
       --force           With "fix": rewrite again although the shot list was already fixed from this QA
-      --json            With "fix": print the result as JSON
+      --json            With "fix" and "slides": print the result as JSON
+      --topic <text>    With "slides plan": what the slideshow is about
+      --icp <path>      With "slides plan": a text file describing who we're talking to (the ICP)
+      --style <path>    With "slides plan": Michael's standing style notes (a text file), followed in every plan
+      --slide <n>, --block <n>, --text <t>, --x <f>, --y <f>, --width <f>, --size <f>, --align <a>, --anchor <a>
+                        With "slides edit": the block to change and its new values (fractions of the frame)
   -w, --watchlist <path>  Watchlist JSON for "watch": { maxUsdTotal, configs: [paths] }
   -h, --help
 `;
@@ -81,6 +94,18 @@ async function main(): Promise<void> {
             shots: { type: 'string' },
             force: { type: 'boolean', default: false },
             json: { type: 'boolean', default: false },
+            topic: { type: 'string' },
+            icp: { type: 'string' },
+            style: { type: 'string' },
+            slide: { type: 'string' },
+            block: { type: 'string' },
+            text: { type: 'string' },
+            x: { type: 'string' },
+            y: { type: 'string' },
+            width: { type: 'string' },
+            size: { type: 'string' },
+            align: { type: 'string' },
+            anchor: { type: 'string' },
             watchlist: { type: 'string', short: 'w' },
             help: { type: 'boolean', short: 'h', default: false },
         },
@@ -108,9 +133,10 @@ async function main(): Promise<void> {
         return;
     }
 
-    const configPath = await resolveConfigPath(command, values);
+    const configPath = await resolveConfigPath(command, values, positionals[1]);
     let raw = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
     // `link` replaces the config's sources with the given URLs, so a links-only config (no accounts) is valid input.
+    if (command === 'slides' && positionals[1] === 'plan') raw = { ...raw, kind: 'slides', name: `${String(raw.name ?? 'run')}-slides` };
     if (command === 'link') raw = { ...raw, accounts: [], links: positionals.slice(1).map((url) => ({ url, note: (values.note as string | undefined) ?? '' })) };
     const config: Config = applyOverrides(parseConfig(raw), values);
     if (command === 'validate') {
@@ -155,6 +181,43 @@ async function main(): Promise<void> {
         return;
     }
 
+    if (command === 'slides') {
+        const sub = positionals[1];
+        const print = (r: unknown, text: string) => console.log(values.json ? JSON.stringify(r, null, 2) : text);
+        if (sub === 'plan') {
+            const icp = values.icp ? await readFile(values.icp, 'utf8') : undefined;
+            const style = values.style && existsSync(values.style) ? await readFile(values.style, 'utf8') : undefined;
+            const ctx = await createRun(config);
+            ctx.log.info(`Run ${ctx.runId} -> ${ctx.dir}`);
+            const r = await slidesPlanStage(ctx, { topic: values.topic ?? '', note: values.note, icp, style });
+            print({ runId: ctx.runId, ...r }, `Run ${ctx.runId}\n${r.stored.plan.title}: ${r.stored.plan.slides.length} slides (${r.photos} photos). Render estimate $${r.estimatedUsd.toFixed(2)}.\nPlan: ${ctx.dir}/slides/plan.md\nPreview: ${r.previewSheet}`);
+            return;
+        }
+        const ctx = await openRun(values.run ?? (await requireLatest()), config);
+        if (sub === 'render') {
+            const r = await slidesRenderStage(ctx);
+            print(r, `${renderSlidesQaMarkdown(r.qa)}\nSlides: ${r.slides.join(', ')}\nSheet: ${r.sheet}\nSpent $${r.spentUsd.toFixed(2)} (${r.generated} new photos, ${r.reused} reused).`);
+            process.exitCode = r.outcome === 'fail' ? 2 : 0;
+            return;
+        }
+        if (sub === 'edit') {
+            const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+            const r = await slidesEditStage(ctx, {
+                slide: Number(values.slide), block: num(values.block), text: values.text, x: num(values.x), y: num(values.y), width: num(values.width), size: num(values.size),
+                align: values.align as 'left' | 'center' | 'right' | undefined, anchor: values.anchor as 'top' | 'middle' | 'bottom' | undefined,
+            });
+            print(r, `Slide ${values.slide}: ${JSON.stringify(r.block)}\n${r.problems.length ? `Layout problems: ${r.problems.join('; ')}` : 'Layout OK.'}\n${r.png}`);
+            return;
+        }
+        if (sub === 'qa') {
+            const r = await slidesQaStage(ctx);
+            print(r, renderSlidesQaMarkdown(r));
+            process.exitCode = r.outcome === 'fail' ? 2 : 0;
+            return;
+        }
+        throw new Error('slides needs plan, render, edit or qa');
+    }
+
     if (command === 'summary') {
         const ctx = await openRun(values.run ?? (await requireLatest()), config);
         console.log(await writeSummary(ctx));
@@ -187,9 +250,9 @@ async function requireLatest(): Promise<string> {
  * -c wins. Without it, a command that works on an existing run reuses that run's saved config.json, so
  * `rank`/`render` on a run never silently switch to the example config. New runs fall back to config/example.json.
  */
-async function resolveConfigPath(command: string, v: Record<string, unknown>): Promise<string> {
+async function resolveConfigPath(command: string, v: Record<string, unknown>, sub?: string): Promise<string> {
     if (v.config) return v.config as string;
-    const usesExistingRun = command === 'summary' || command === 'qa' || command === 'fix' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
+    const usesExistingRun = command === 'summary' || command === 'qa' || command === 'fix' || (command === 'slides' && sub !== 'plan') || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
     if (usesExistingRun) {
         const runId = (v.run as string | undefined) ?? (await latestRunId());
         const saved = runId ? join(RUNS_ROOT, runId, 'config.json') : null;

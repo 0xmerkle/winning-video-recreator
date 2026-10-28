@@ -75,6 +75,38 @@
         "path": "assets/tenk/screens/onboarding-plan.mp4",
         "description": "Setup: answering a few questions (days, gear, focus) and the plan appearing at the end"
       }
+    ],
+    "screenshots": [
+      {
+        "id": "log-sets",
+        "path": "assets/tenk/screenshots/log-sets.png",
+        "description": "Logging a workout: Bench Press and Chest-Supported Row with weight, reps and tick boxes per set, and a tip for the top set"
+      },
+      {
+        "id": "rest-timer",
+        "path": "assets/tenk/screenshots/rest-timer.png",
+        "description": "Mid-workout: sets ticked off and the rest timer counting down at the bottom (2:58, +30 s, Skip)"
+      },
+      {
+        "id": "exercise-photos",
+        "path": "assets/tenk/screenshots/exercise-photos.png",
+        "description": "Logging with exercise photos next to each exercise name, in a Warm-up block season"
+      },
+      {
+        "id": "workout-done",
+        "path": "assets/tenk/screenshots/workout-done.png",
+        "description": "Workout done: time, sets, pounds lifted, the sets table, and 'Share this workout' with a Share link button"
+      },
+      {
+        "id": "progress",
+        "path": "assets/tenk/screenshots/progress.png",
+        "description": "Progress: estimated max per lift with a trend line, and a gentle note that 3 lifts haven't moved in 3 sessions"
+      },
+      {
+        "id": "season-path",
+        "path": "assets/tenk/screenshots/season-path.png",
+        "description": "A season's page: its end goal, the weekly path with this week's milestone, and details"
+      }
     ]
   },
   "ranking": {

@@ -29,6 +29,14 @@ export const ScreenRecordingSchema = z.object({
     startSeconds: z.number().min(0).default(0),
 });
 
+export const ScreenshotSchema = z.object({
+    /** Short id the slide planner refers to, e.g. "log-sets". */
+    id: z.string().min(1).regex(/^[a-z0-9-]+$/, 'lowercase letters, digits and dashes'),
+    /** A screenshot of the product you took (PNG/JPEG). Never a downloaded image. */
+    path: z.string().min(1),
+    description: z.string().min(1),
+});
+
 export const ProductSchema = z.object({
     name: z.string().min(1),
     type: z.enum(['app', 'physical', 'service']).default('physical'),
@@ -45,6 +53,8 @@ export const ProductSchema = z.object({
     forbiddenClaims: z.array(z.string()).default([]),
     /** Real clips of the product (app screen recordings). Shots that show the app use these instead of generated video. */
     screenRecordings: z.array(ScreenRecordingSchema).default([]),
+    /** Real screenshots of the product (app screens). Slideshow slides that show the app use these. */
+    screenshots: z.array(ScreenshotSchema).default([]),
 });
 
 export const WeightsSchema = z.object({
@@ -62,6 +72,8 @@ const RenderModeSchema = z.enum(['mock', 'draft', 'final']);
 
 export const ConfigSchema = z.object({
     name: z.string().default('run'),
+    /** "slides" runs make photo slideshows from a topic, so they need no accounts or links. */
+    kind: z.enum(['videos', 'slides']).default('videos'),
     /** Accounts to scrape and rank. */
     accounts: z.array(AccountSchema).default([]),
     /** Videos picked by hand. They skip the ranking filters, the outlier floor and topN, and are always recreated (unless already done for this product). */
@@ -162,6 +174,29 @@ export const ConfigSchema = z.object({
             voiceover: z.enum(['model-audio', 'none']).default('model-audio'),
         })
         .prefault({}),
+    slides: z
+        .object({
+            /** Sume Image Router model for slide backgrounds (same catalog id as render.sumeImageModel). */
+            imageModel: z.string().default('nano-banana-2.1'),
+            /** auto lets the planner choose per post; outline = white with a black outline; box = black on white boxes. */
+            textStyle: z.enum(['auto', 'outline', 'box']).default('auto'),
+            font: z.enum(['poppins', 'tiktok-sans']).default('poppins'),
+            fontsDir: z.string().default('assets/fonts'),
+            /** Light phone-camera finish on generated photos (grain, slight softness, JPEG), so they look less AI-clean. */
+            phoneLook: z.boolean().default(true),
+            minSlides: z.number().int().min(2).default(5),
+            maxSlides: z.number().int().min(2).max(10).default(7),
+            /** Spending cap for one slideshow's backgrounds. */
+            maxUsdPerSet: z.number().positive().default(1.5),
+            /** Pinterest pins per search shown to Claude when it picks mood references. */
+            pinsPerQuery: z.number().int().min(1).max(15).default(6),
+            chromePath: z.string().default('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+            /** TikTok's UI covers these edges of a 9:16 photo post (fractions of the frame); text stays inside. */
+            safeArea: z
+                .object({ top: z.number().default(0.09), bottom: z.number().default(0.2), left: z.number().default(0.06), right: z.number().default(0.14) })
+                .prefault({}),
+        })
+        .prefault({}),
     budget: z
         .object({
             maxUsdPerRun: z.number().positive().default(15),
@@ -174,9 +209,10 @@ export const ConfigSchema = z.object({
         })
         .prefault({}),
 })
-    .refine((c) => c.accounts.length > 0 || c.links.length > 0, { message: 'needs at least one account or link', path: ['accounts'] })
+    .refine((c) => c.kind === 'slides' || c.accounts.length > 0 || c.links.length > 0, { message: 'needs at least one account or link', path: ['accounts'] })
     .refine((c) => !(c.render.provider === 'sume' && c.render.model === 'kling-3.0-std') && !(c.render.provider === 'higgsfield' && c.render.model === 'seedance-2-mini'), { message: 'this model is not available on the chosen render.provider', path: ['render', 'model'] })
-    .refine((c) => new Set(c.product.screenRecordings.map((r) => r.id)).size === c.product.screenRecordings.length, { message: 'screen recording ids must be unique', path: ['product', 'screenRecordings'] });
+    .refine((c) => new Set(c.product.screenRecordings.map((r) => r.id)).size === c.product.screenRecordings.length, { message: 'screen recording ids must be unique', path: ['product', 'screenRecordings'] })
+    .refine((c) => new Set(c.product.screenshots.map((r) => r.id)).size === c.product.screenshots.length, { message: 'screenshot ids must be unique', path: ['product', 'screenshots'] });
 
 /** A list of configs (each: tracked accounts + the product to recreate for) run together under one spending cap. */
 export const WatchlistSchema = z.object({

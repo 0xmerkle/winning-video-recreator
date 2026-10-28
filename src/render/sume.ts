@@ -70,6 +70,22 @@ export function usdFromEstimate(r: Record<string, unknown>): number | null {
     return null;
 }
 
+/** Image URLs from an Images API reply or job result, whatever wrapper they come in ({data:[{url}]}, {result:{artifacts}}, ...). */
+export function imageUrls(r: unknown): string[] {
+    const out: string[] = [];
+    const walk = (v: unknown) => {
+        if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === 'object') {
+            const o = v as Record<string, unknown>;
+            const type = String(o.type ?? o.media_type ?? o.content_type ?? '');
+            if (typeof o.url === 'string' && /^https:\/\//.test(o.url) && (!type || type.startsWith('image'))) out.push(o.url);
+            for (const [k, x] of Object.entries(o)) if (k !== 'url' && k !== 'status_url' && k !== 'result_url') walk(x);
+        }
+    };
+    walk(r);
+    return [...new Set(out)];
+}
+
 export class SumeClient {
     private readonly auth: string;
     private readonly base: string;
@@ -174,6 +190,26 @@ export class SumeClient {
             }
             await sleep(opts.pollMs);
         }
+    }
+
+    /**
+     * One image through the Image Router (the route our model-API key may call; POST /v1/images needs another key
+     * type and answers 403 open_key_route_not_allowed). References go in image_urls, public HTTPS only
+     * (https://docs.sume.com/models/image.md). The result comes back as job artifacts. The Idempotency-Key makes
+     * a retry return the same job instead of paying twice.
+     */
+    async image(body: { model: string; prompt: string; aspect_ratio: string; resolution?: string; references?: string[] }, idempotencyKey: string, opts: { pollMs: number; timeoutMs: number }): Promise<{ url: string; jobId: string }> {
+        const { references = [], ...rest } = body;
+        // Higgsfield Soul models pick their own format and reject output_format (400 invalid_request).
+        const format = body.model.startsWith('higgsfield-soul') ? {} : { output_format: 'png' };
+        const handle = await this.submit(`sume/image/${body.model}`, { ...rest, ...format, ...(references.length ? { image_urls: references } : {}) }, idempotencyKey);
+        const res = await this.wait(handle, opts);
+        if (res.status !== 'completed') throw new SumeError(`Image job ${handle.request_id} ${res.status}${res.error ? `: ${res.error}` : ''}`, 0, false);
+        // Never mistake an echoed input reference for the result.
+        const fresh = (urls: string[]) => urls.filter((u) => !references.includes(u));
+        const url = fresh((res.images ?? []).map((i) => i.url))[0] ?? fresh(imageUrls(await this.request<Record<string, unknown>>('GET', `/v1/jobs/${handle.request_id}/result`)))[0];
+        if (!url) throw new SumeError(`Image job ${handle.request_id} finished without an image`, 0, false);
+        return { url, jobId: handle.request_id };
     }
 
     uploadFile(path: string): Promise<string> {

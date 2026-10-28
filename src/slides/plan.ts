@@ -1,0 +1,131 @@
+import type { Config, Product } from '../config.js';
+import { clampBlock, type SlidePlan } from './schema.js';
+
+export const SLIDES_SYSTEM_PROMPT = `You plan organic TikTok photo slideshows (swipeable photo posts) for our product's own account. You get a topic, who we're talking to (the ICP), the product, and our real app screenshots. You write the slides: the words, where the words sit, and the photo behind each slide.
+
+How these posts work:
+1. Slide 1 is the hook: it alone decides whether people swipe. Big, plain, specific words (at most about 12), the kind people say out loud. Common patterns: "things I wish I knew", "POV:", "stop doing X", "how I finally…", a list promise ("5 …").
+2. Each body slide carries ONE idea in at most about 25 words, so it reads in two seconds. Keep the promise the hook made, in order. Format every body slide the same way: if they're numbered, every one is numbered in the same style (always a separate small number block above the text, or always "1." at the start of the text, never a mix).
+3. At most ONE slide shows the app (one real screenshot slide); every other slide is a photo.
+4. The last slide ("close") finishes the story: the last tip, or a short takeaway people would screenshot. It is NOT a call to action: never "link in bio", "download", "try", "follow for more" or the product's name on a slide. These are organic posts, not ads. The product shows up only where it genuinely helps a tip, as the one real screenshot slide in the middle, and the caption may mention it lightly.
+5. Talk to the ICP's real pains and wants, in their words. Never talk down to beginners.
+
+Product truth: only claim the benefits we list. Respect the forbidden claims exactly. No invented stats, results, prices, reviews or user counts. Speak as the brand, never as a fake customer.
+
+Layout (every number is a fraction of the 1080x1920 frame):
+- TikTok's UI covers the edges, so keep every text box inside: x >= 0.06, x + width <= 0.86, the box's top >= 0.09, its bottom <= 0.80.
+- The hook: size about 0.08-0.09, up to 4 lines, centred, usually in the upper middle (y around 0.22-0.35, anchor top) or dead centre.
+- Body text: size about 0.055-0.065, up to 6 lines. A small kicker or number above it can be a second block (size about 0.045).
+- Put the text where the photo has empty space, and set background.textSpace to match.
+- Screenshot slides show our app screenshot in the lower part of the frame (from 0.29 down to 0.85). Their text must sit above it: top >= 0.09 and bottom <= 0.27, so usually one short block at y 0.10, anchor top, size 0.055-0.065, at most 3 lines.
+
+Backgrounds must look like ordinary photos real people took on their phones and posted, never like stock, editorial or AI art:
+- Pick one look for the whole set and describe it in "look": the kind of place (a normal commercial gym, an apartment-complex gym, a garage gym, a hotel gym), the time of day and its real light (overhead fluorescents, a window, a phone flash), and who is in it. Every photo follows it, so the slides feel like one post.
+- Write each prompt like a description of a real iPhone snapshot, and say "iPhone" whenever a phone is meant (never just "phone"): a specific, slightly messy, lived-in place (other equipment, a towel, a water bottle, an iPhone, scuffed floor, mirrors, other people in the background), taken at eye or chest height, a little off-centre. Colour: true to life, the way an iPhone renders indoor light: neither a cold, dark blue-grey grade nor a warm golden one. Avoid what makes photos look AI: golden-hour glow, moody film looks, shallow depth of field and creamy blur, perfectly empty pristine rooms, symmetrical hero framing, dramatic lighting, "aesthetic" minimalism.
+- Most slides: "pinterest-ref" with a Pinterest search that finds real posted photos (gym photo dumps, mirror pics, candid shots), plus the prompt. Use "generate" when no search would match.
+- No readable signs, logos or brand names, no screens with UI (use a screenshot slide to show the app). People are fine and make it real: from behind, mid-set, cropped, or in the background; no posed models.
+
+Text style: choose "outline" (white text, thin black outline) when the photos have calm areas for text, or "box" (black text on white rounded boxes) when the photos are busy or the slides carry more words. One style for the whole post.
+- Use our real screenshots (by id) whenever a slide shows the app. Never ask for a generated phone screen.
+
+Also write the caption (in the same voice; it can mention the product lightly at the end) and hashtags, and complianceNotes that always include a reminder to add the platform's AI-generated content label (the photos are generated).`;
+
+export function buildSlidesPrompt(product: Product, input: { topic: string; note?: string; icp?: string; style?: string }, config: Config): string {
+    // No CTA line: slideshows end on the story, not on "link in bio".
+    const { screenRecordings: _r, screenshots, images: _i, cta: _c, ...productForPrompt } = product;
+    return [
+        `Topic: ${input.topic}`,
+        ...(input.note ? [`Note from Michael: ${input.note}`] : []),
+        ...(input.style?.trim() ? ['', `Michael's standing style notes (follow every one, in every slideshow):\n${input.style.trim()}`] : []),
+        '',
+        `Who we're talking to (ICP):\n${input.icp?.trim() || product.audience || '(not given; write for a broad audience)'}`,
+        '',
+        `Our product (JSON):\n${JSON.stringify(productForPrompt, null, 2)}`,
+        '',
+        screenshots.length
+            ? `Our real app screenshots (use their ids):\n${screenshots.map((s) => `- ${s.id}: ${s.description}`).join('\n')}`
+            : 'No app screenshots are available: no screenshot slides.',
+        '',
+        `Make ${config.slides.minSlides} to ${config.slides.maxSlides} slides. Write the slideshow now.`,
+    ].join('\n');
+}
+
+/** Every mention of a phone in a photo prompt says "iPhone" (Michael's rule: it makes the photos look shot on one). */
+export function iphoneWording(prompt: string): string {
+    return prompt
+        .replace(/\b([Aa]) (?:smart ?)?phone\b/g, '$1n iPhone')
+        .replace(/\bsmart ?phone(s?)\b/gi, 'iPhone$1')
+        .replace(/(^|[^iI])\b[Pp]hone(s?)\b/g, '$1iPhone$2');
+}
+
+/**
+ * One numbering style per post. When some slides carry a separate number block ("2") and others start their text with
+ * "3.", the separate blocks are folded into the text, so every slide reads "N. …".
+ */
+export function unifyNumbering(slides: SlidePlan['slides']): SlidePlan['slides'] {
+    const isNumber = (t: string) => /^\d{1,2}[.)]?$/.test(t.trim());
+    const separate = slides.some((s) => s.text.length > 1 && isNumber(s.text[0]?.text ?? ''));
+    const inline = slides.some((s) => /^\d{1,2}[.)]\s/.test(s.text[0]?.text ?? ''));
+    if (!(separate && inline)) return slides;
+    return slides.map((s) => {
+        const [first, next, ...rest] = s.text;
+        if (!first || !next || !isNumber(first.text)) return s;
+        return { ...s, text: [{ ...next, y: Math.min(next.y, first.y), text: `${first.text.replace(/[.)]$/, '')}. ${next.text}` }, ...rest] };
+    });
+}
+
+/** Renumbers, caps the slide count, keeps text inside the frame, and drops screenshot ids we don't have. */
+export function normalizePlan(plan: SlidePlan, config: Config): { plan: SlidePlan; notes: string[] } {
+    const notes: string[] = [];
+    const ids = new Set(config.product.screenshots.map((s) => s.id));
+    let screens = 0;
+    const slides = unifyNumbering(plan.slides.slice(0, config.slides.maxSlides)).map((s, i) => {
+        let background = { ...s.background, prompt: iphoneWording(s.background.prompt) };
+        if (background.source === 'screenshot' && !ids.has(background.screenshot)) {
+            notes.push(`slide ${i + 1}: unknown screenshot "${background.screenshot}", so it gets a generated photo`);
+            background = { ...background, source: 'generate', screenshot: '' };
+        }
+        // Michael's rule: at most one slide shows the app.
+        if (background.source === 'screenshot' && ++screens > 1) {
+            notes.push(`slide ${i + 1}: a second app screenshot, so it gets a photo instead`);
+            background = { ...background, source: 'generate', screenshot: '', prompt: background.prompt || `An ordinary iPhone snapshot at the gym that fits: ${s.purpose}` };
+        }
+        if (background.source === 'pinterest-ref' && !background.pinterestQuery.trim()) background = { ...background, source: 'generate' };
+        const role = i === Math.min(plan.slides.length, config.slides.maxSlides) - 1 && s.role !== 'hook' ? 'close' : s.role;
+        return { ...s, index: i + 1, role, background, text: s.text.slice(0, 3).map(clampBlock).filter((b) => b.text) };
+    });
+    if (plan.slides.length > slides.length) notes.push(`kept the first ${slides.length} of ${plan.slides.length} slides`);
+    const salesy = new RegExp(`link in bio|download|sign up|try ${escapeRe(config.product.name)}|\\b${escapeRe(config.product.name)}\\b`, 'i');
+    for (const s of slides) if (s.text.some((b) => salesy.test(b.text))) notes.push(`slide ${s.index} reads like an ad ("${s.text.map((b) => b.text).join(' / ').slice(0, 80)}")`);
+    const textStyle = config.slides.textStyle === 'auto' ? plan.textStyle : config.slides.textStyle;
+    return { plan: { ...plan, textStyle, slides }, notes };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function renderSlidesMarkdown(plan: SlidePlan, topic: string): string {
+    return `# ${plan.title}
+
+Topic: ${topic}
+Angle: ${plan.angle}
+Hook pattern: ${plan.hookPattern}
+Look: ${plan.look}
+Text style: ${plan.textStyle}
+
+${plan.slides
+    .map(
+        (s) => `## ${s.index}. ${s.role} · ${s.purpose}
+${s.text.map((b) => `- "${b.text}" (x ${b.x.toFixed(2)}, y ${b.y.toFixed(2)} ${b.anchor}, w ${b.width.toFixed(2)}, size ${b.size.toFixed(3)}, ≤${b.maxLines} lines)`).join('\n')}
+- Background: ${s.background.source === 'screenshot' ? `screenshot **${s.background.screenshot}**` : `${s.background.source}${s.background.pinterestQuery ? ` ("${s.background.pinterestQuery}")` : ''}: ${s.background.prompt}`} · text space ${s.background.textSpace}`,
+    )
+    .join('\n\n')}
+
+## Post
+Caption: ${plan.caption}
+
+Hashtags: ${plan.hashtags.join(' ')}
+
+## Check before posting
+${plan.complianceNotes.map((n) => `- ${n}`).join('\n')}
+`;
+}
