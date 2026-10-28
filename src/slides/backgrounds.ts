@@ -112,9 +112,14 @@ export function backgroundPrompt(plan: SlidePlan, slide: Slide, picked: { withIm
 
 /** A character-mode slide: the approved mascot (passed as the reference image) doing what the slide needs. */
 export function characterPrompt(slide: Slide, mascot: { description: string; style: string; background: string }): string {
+    // On an app slide the compositor moves the mascot left and lays an iPhone over the right; the model only has to
+    // draw it centred, facing right (it ignores "stay in the left half").
+    const presenting = slide.background.source === 'character-app';
     return [
         `The exact same character as in the reference image: ${mascot.description}. Keep its design, colours, proportions and accessories identical; only its pose and expression change.`,
-        slide.background.prompt.trim(),
+        // The iPhone is laid over afterwards; naming it makes the model draw a second one.
+        presenting ? slide.background.prompt.trim().replace(/\b(?:an?|the|its|our)\s+(?:iPhone|phone|screen|app)(?:\s+screen)?\b/gi, 'something beside it') : slide.background.prompt.trim(),
+        ...(presenting ? ['Full body, small and centred in the frame, with lots of empty background on every side, turned slightly to its left (our right) and pointing toward that side. It holds nothing, and there is no phone, screen, tablet or other device anywhere in the image.'] : []),
         `Style: ${mascot.style}. Background: ${mascot.background}; nothing else in the scene beyond the props named.`,
         `Keep the ${slide.background.textSpace} third of the frame empty for text.`,
         'Vertical 9:16. No text, letters, numbers, logos or watermarks anywhere in the image.',

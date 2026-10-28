@@ -14,11 +14,11 @@ export const TextBlockSchema = z.object({
 
 export const SlideBackgroundSchema = z.object({
     source: z
-        .enum(['pinterest-ref', 'generate', 'screenshot', 'character'])
-        .describe('pinterest-ref: a NEW photo in the mood of Pinterest references; generate: a new photo from the prompt alone; screenshot: one of our real app screenshots; character: our mascot (character mode only)'),
+        .enum(['pinterest-ref', 'generate', 'screenshot', 'character', 'character-app'])
+        .describe('pinterest-ref: a NEW photo in the mood of Pinterest references; generate: a new photo from the prompt alone; screenshot: one of our real app screenshots; character: our mascot (character mode only); character-app: our mascot on the left presenting one of our real app screenshots shown in an iPhone on the right (character mode only)'),
     prompt: z.string().describe('For pinterest-ref and generate: the photo to make (subject, setting, light, framing). For character: what the mascot is doing (pose, expression, one or two props). No text or UI in it. Empty for screenshot.'),
     pinterestQuery: z.string().describe('For pinterest-ref: a short Pinterest search for the mood, phrased to find real phone photos people posted, e.g. "gym photo dump candid", "apartment gym iphone pic". Empty otherwise.'),
-    screenshot: z.string().describe('For screenshot: the id of one of our screenshots. Empty otherwise.'),
+    screenshot: z.string().describe('For screenshot and character-app: the id of one of our screenshots. Empty otherwise.'),
     textSpace: z.enum(['top', 'middle', 'bottom']).describe('Where the photo keeps calm, empty space for the text (sky, wall, floor)'),
 });
 

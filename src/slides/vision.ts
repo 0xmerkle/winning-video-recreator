@@ -71,7 +71,7 @@ export const SlideReviewSchema = z.object({
             typos: z.array(z.string()).describe('Misspellings or text that differs from the plan; empty if none'),
             followsPlan: VerdictSchema,
             looksReal: VerdictSchema.describe('Would a viewer believe the photo is a real phone photo someone posted? fail for an obvious AI, stock or render look (waxy skin, perfect symmetry, glow, too clean); pass for screenshot slides'),
-            organic: VerdictSchema.describe('fail when the slide reads like an ad: "link in bio", download or sign-up asks, a product pitch'),
+            organic: VerdictSchema.describe('fail when the slide reads like an ad: "link in bio", download or sign-up asks, a product pitch. One passing, friend-style mention of the product inside a tip is fine.'),
             artifacts: z.array(z.string()).describe('AI tells: warped hands or bodies, garbled lettering, impossible objects'),
             artifactSeverity: z.enum(['none', 'minor', 'serious']),
             evidence: z.string(),

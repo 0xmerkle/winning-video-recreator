@@ -8,7 +8,7 @@
  * Backgrounds are cached by request, so editing text or re-rendering never pays for a photo twice.
  */
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { claudeStructured } from '../lib/claude.js';
@@ -70,6 +70,15 @@ export async function phoneLook(src: string, out: string): Promise<void> {
         '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=810:-2,scale=1080:1920:flags=bicubic,noise=alls=6:allf=t+u,eq=saturation=0.94:contrast=1.02,unsharp=3:3:0.25',
         '-q:v', '4', out,
     ]);
+}
+
+/** The colour of an image's top-left corner (its plain background), as #rrggbb. */
+export async function cornerColour(path: string): Promise<string> {
+    const out = `${path}.corner.rgb`;
+    await ffmpeg(['-i', path, '-vf', 'crop=16:16:4:4,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', out]);
+    const [r = 236, g = 236, b = 236] = await readFile(out);
+    await rm(out, { force: true });
+    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function blocksFor(layout: SlideLayout | null, slide: Slide): TextBlock[] {
@@ -141,8 +150,11 @@ async function composeAll(ctx: RunContext, stored: StoredSlidePlan, stage: 'prev
 function backgroundOf(ctx: RunContext, slide: Slide, backgrounds: BackgroundManifest | null): SlideBackground {
     if (slide.background.source === 'screenshot') return { kind: 'screenshot', path: screenshotPath(ctx, slide) };
     const got = backgrounds?.[String(slide.index)];
+    if (slide.background.source === 'character-app') return { kind: 'character-app', path: got && existsSync(got.file) ? got.file : null, screenshot: screenshotPath(ctx, slide), fill: got?.fill };
     if (got && existsSync(got.file)) return { kind: 'photo', path: got.file };
-    return { kind: 'placeholder', label: `Photo (${slide.background.source}): ${slide.background.prompt}`.slice(0, 220) };
+    // Mascot slides are drawn on a light background, so their preview is light too (dark text stays readable).
+    const mascot = slide.background.source === 'character';
+    return { kind: 'placeholder', label: `${mascot ? 'Mascot' : `Photo (${slide.background.source})`}: ${slide.background.prompt}`.slice(0, 220), light: mascot };
 }
 
 interface BackgroundEntry {
@@ -151,6 +163,8 @@ interface BackgroundEntry {
     key: string;
     url: string;
     prompt?: string;
+    /** For mascot-presents-the-app slides: the drawing's background colour, to fill the gap when the mascot moves left. */
+    fill?: string;
     refs: { pin: string; url: string; query: string }[];
     usd: number;
     at: string;
@@ -175,9 +189,10 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
     const cfg = ctx.config.slides;
     const before = sumCosts(await readCosts(ctx));
     const manifest = (await readJsonIfExists<BackgroundManifest>(ctx, 'slides/backgrounds.json')) ?? {};
+    const isMascot = (s: Slide) => s.background.source === 'character' || s.background.source === 'character-app';
     const keyOf = (s: Slide) =>
-        s.background.source === 'character'
-            ? requestHash({ m: cfg.imageModel, b: s.background, mascot: cfg.mascot })
+        isMascot(s)
+            ? requestHash({ m: cfg.imageModel, b: s.background, mascot: cfg.mascot, ...(s.background.source === 'character-app' ? { centred: 4 } : {}) })
             : requestHash({ m: cfg.imageModel, b: s.background, look: plan.look, phone: cfg.phoneLook });
     const todo = plan.slides.filter((s) => s.background.source !== 'screenshot' && !(manifest[String(s.index)]?.key === keyOf(s) && existsSync(manifest[String(s.index)]?.file ?? '')));
     const reused = plan.slides.filter((s) => s.background.source !== 'screenshot').length - todo.length;
@@ -208,14 +223,14 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
     }
 
     const mascot = cfg.mascot;
-    if (todo.some((s) => s.background.source === 'character')) {
+    if (todo.some(isMascot)) {
         if (!mascot) throw new Error('This plan has character slides but the config has no slides.mascot');
         await assertReferenceLive(mascot.referenceUrl);
     }
     const sume = new SumeClient();
     await mkdir(join(ctx.dir, 'slides', 'backgrounds'), { recursive: true });
     await mapLimit(todo, ctx.config.render.concurrency, async (slide) => {
-        const isCharacter = slide.background.source === 'character' && mascot;
+        const isCharacter = isMascot(slide) && mascot;
         const picked = refs.get(slide.index);
         const chosen = isCharacter ? [] : (picked?.pins ?? []);
         // Text-only models can't take the pins; they get Claude's description of them instead.
@@ -236,14 +251,16 @@ export async function slidesRenderStage(ctx: RunContext): Promise<SlidesRenderRe
         // The phone-camera finish is for photos; illustrations stay clean.
         if (cfg.phoneLook && !isCharacter) await phoneLook(raw, file);
         else await ffmpeg(['-i', raw, '-q:v', '3', file]);
-        manifest[String(slide.index)] = { file, key, url, prompt, refs: chosen.map((p) => ({ pin: p.id, url: p.ref, query: p.query })), usd: ctx.config.budget.usdPerImage, at: new Date().toISOString() };
+        const fill = slide.background.source === 'character-app' ? await cornerColour(file) : undefined;
+        manifest[String(slide.index)] = { file, key, url, prompt, ...(fill ? { fill } : {}), refs: chosen.map((p) => ({ pin: p.id, url: p.ref, query: p.query })), usd: ctx.config.budget.usdPerImage, at: new Date().toISOString() };
         await writeJson(ctx, 'slides/backgrounds.json', manifest);
         ctx.log.info(`Slide ${slide.index}: background ready${chosen.length ? ` (mood from ${chosen.length} pin(s))` : ''}`);
     });
 
     // Place text on the photos that are new (hand-placed slides keep their layout).
     const layout = (await readJsonIfExists<SlideLayout>(ctx, 'slides/layout.json')) ?? {};
-    const toPlace = plan.slides.filter((s) => s.background.source !== 'screenshot' && layout[String(s.index)]?.source !== 'manual' && (todo.includes(s) || !layout[String(s.index)]));
+    // App slides keep their planned layout: the placer would only see the mascot drawing, not the iPhone laid over it.
+    const toPlace = plan.slides.filter((s) => s.background.source !== 'screenshot' && s.background.source !== 'character-app' && layout[String(s.index)]?.source !== 'manual' && (todo.includes(s) || !layout[String(s.index)]));
     const placed = await placeText(ctx, plan, toPlace.map((s) => ({ index: s.index, png: (manifest[String(s.index)] as BackgroundEntry).file })));
     for (const s of plan.slides) {
         if (layout[String(s.index)]?.source === 'manual') continue;

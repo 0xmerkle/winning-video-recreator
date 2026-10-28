@@ -16,6 +16,10 @@ import { type ChromePage } from './chrome.js';
 export const FRAME = { width: 1080, height: 1920 };
 /** Where a real app screenshot sits on its slide (fractions of the frame); text goes above it. */
 export const PHONE = { top: 0.29, height: 0.56 };
+/** On a mascot-presents-the-app slide the iPhone stands on the right; the mascot was drawn on the left. */
+export const SIDE_PHONE = { left: 0.5, top: 0.33, height: 0.5 };
+/** Where the whole (centred, full-body) mascot drawing goes, shrunk, beside the iPhone; its edges fade into the fill. */
+const PRESENTER = { left: 0.04, top: 0.31, width: 0.56 };
 const MIN_FONT = 0.03;
 
 export type TextStyle = 'outline' | 'box' | 'plain' | 'dark';
@@ -46,7 +50,12 @@ export function fontFaces(fontsDir: string, font: SlideFont): string {
         .join('\n');
 }
 
-export type SlideBackground = { kind: 'photo'; path: string } | { kind: 'screenshot'; path: string } | { kind: 'placeholder'; label: string };
+export type SlideBackground =
+    | { kind: 'photo'; path: string }
+    | { kind: 'screenshot'; path: string }
+    /** fill: the drawing's own background colour, shown where the moved mascot leaves a gap. */
+    | { kind: 'character-app'; path: string | null; screenshot: string; fill?: string }
+    | { kind: 'placeholder'; label: string; light?: boolean };
 
 export interface BlockMetrics {
     index: number;
@@ -77,7 +86,9 @@ export function slideHtml(bg: SlideBackground, blocks: TextBlock[], style: Slide
             ? `<img class="bg" src="${pathToFileURL(bg.path).href}">`
             : bg.kind === 'screenshot'
               ? `<img class="bg blur" src="${pathToFileURL(bg.path).href}"><img class="phone" id="phone" src="${pathToFileURL(bg.path).href}">`
-              : `<div class="bg ph"></div><div class="label">${esc(bg.label)}</div>`;
+              : bg.kind === 'character-app'
+                ? `<div class="bg" style="background:${bg.fill ?? '#ececec'}"></div>${bg.path ? `<img class="bg presenter" src="${pathToFileURL(bg.path).href}">` : ''}<img class="phone side" id="phone" src="${pathToFileURL(bg.screenshot).href}">`
+                : `<div class="bg ph${bg.light ? ' light' : ''}"></div><div class="label">${esc(bg.label)}</div>`;
     const texts = blocks
         .map((b, i) => `<div class="t" id="b${i}" data-size="${b.size}" data-lines="${b.maxLines}" data-anchor="${b.anchor}" data-y="${b.y}" style="left:${(b.x * W).toFixed(1)}px;width:${(b.width * W).toFixed(1)}px;text-align:${b.align}">${box ? `<span class="bgl">${esc(b.text)}</span><div class="fg"><span>${esc(b.text)}</span></div>` : esc(b.text)}</div>`)
         .join('\n');
@@ -88,6 +99,9 @@ html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#111}
 .blur{filter:blur(48px) brightness(${style.textStyle === 'plain' ? '.5' : style.textStyle === 'dark' ? '1.15' : '.8'}) saturate(${style.textStyle === 'dark' ? '.6' : '1.05'}) sepia(.15);transform:scale(1.2)}
 .phone{position:absolute;left:50%;transform:translateX(-50%);top:${(PHONE.top * H).toFixed(0)}px;height:${(PHONE.height * H).toFixed(0)}px;border-radius:56px;box-shadow:0 30px 90px rgba(0,0,0,.5)}
 .ph{background:linear-gradient(160deg,#3a4150,#14161b)}
+.ph.light{background:#ececec}
+.presenter{inset:auto;left:${(PRESENTER.left * W).toFixed(0)}px;top:${(PRESENTER.top * H).toFixed(0)}px;width:${(PRESENTER.width * W).toFixed(0)}px;height:${(PRESENTER.width * W * 16 / 9).toFixed(0)}px;-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 62%,transparent 100%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 62%,transparent 100%)}
+.phone.side{left:${(SIDE_PHONE.left * W).toFixed(0)}px;transform:none;top:${(SIDE_PHONE.top * H).toFixed(0)}px;height:${(SIDE_PHONE.height * H).toFixed(0)}px;border-radius:46px;box-shadow:0 24px 60px rgba(0,0,0,.25)}
 .label{position:absolute;left:70px;right:150px;bottom:420px;color:#9aa3b2;font:500 30px/1.3 -apple-system,Helvetica,Arial,sans-serif}
 .t{position:absolute;top:0;font-family:"${FONTS[style.font].family}",-apple-system,"Helvetica Neue",Arial,sans-serif;line-height:${LH};white-space:pre-wrap;overflow-wrap:break-word}
 ${

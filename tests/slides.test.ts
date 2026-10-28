@@ -105,7 +105,8 @@ describe('slides pieces', () => {
         expect(out.slides[3]?.text[0]).toMatchObject({ width: 1, x: 0, size: 0.12, maxLines: 8 });
         expect(notes[0]).toContain('unknown screenshot "nope"');
         expect(out.slides[3]?.role).toBe('close');
-        expect(notes.some((n) => n.startsWith('slide 3 reads like an ad'))).toBe(true);
+        // "Log it in two taps with tenk" is a subtle mention, not an ad; a second app slide is not allowed.
+        expect(notes.some((n) => n.startsWith('slide 3 reads like an ad'))).toBe(false);
         expect(normalizePlan(plan, config({ slides: { chromePath: CHROME, textStyle: 'box' } })).plan.textStyle).toBe('box');
     });
 
@@ -210,7 +211,9 @@ describe('character mode', () => {
     it('turns photo slides into mascot slides in character mode, and back in photo mode', () => {
         const c = config({ slides: { chromePath: CHROME, mascot: MASCOT } });
         const char = normalizePlan({ ...plan, mode: 'character' }, c).plan;
-        expect(char.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'screenshot']);
+        // A plain screenshot slide becomes the mascot presenting the app.
+        expect(char.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'character-app']);
+        expect(char.slides[2]?.background.screenshot).toBe('log-sets');
         expect(char.slides[0]?.background.pinterestQuery).toBe('');
         const photo = normalizePlan({ ...plan, slides: [{ ...plan.slides[0]!, background: { ...plan.slides[0]!.background, source: 'character' } }] }, c).plan;
         expect(photo.slides[0]?.background.source).toBe('generate');
@@ -225,6 +228,14 @@ describe('character mode', () => {
         expect(p).toContain('No text, letters');
     });
 
+    it('never names a phone on the mascot-presents-the-app slide (the real one is laid over it)', () => {
+        const app = { ...plan.slides[0]!, background: { ...plan.slides[0]!.background, source: 'character-app' as const, prompt: 'The mascot stands on the left facing right, pointing at the iPhone with a proud smile' } };
+        const p = characterPrompt(app, { ...MASCOT, background: 'plain light grey' });
+        expect(p).toContain('pointing at something beside it with a proud smile');
+        expect(p).not.toMatch(/at the iPhone/);
+        expect(p).toContain('no phone, screen, tablet or other device');
+    });
+
     it('draws the dark look as bold black text with no box or outline', () => {
         const html = slideHtml({ kind: 'placeholder', label: 'x' }, [block()], { textStyle: 'dark', font: 'poppins', fontsDir: 'f' });
         expect(html).toContain('.t{color:#111;font-weight:700');
@@ -234,6 +245,16 @@ describe('character mode', () => {
 });
 
 describe("Michael's slideshow rules", () => {
+    it('lets tenk appear once, subtly: one app slide or one passing mention, never on the hook, never twice', () => {
+        const textOnly = (texts: string[]): SlidePlan => ({ ...plan, slides: texts.map((t, i) => ({ ...plan.slides[0]!, index: i + 1, role: i ? 'body' : 'hook', background: { ...plan.slides[0]!.background, source: 'generate' }, text: [block({ text: t })] })) });
+        expect(normalizePlan(textOnly(['Hook', 'Tip', 'Last tip']), config()).notes).toContain("tenk doesn't appear: no app slide and no mention");
+        expect(normalizePlan(textOnly(['Hook', 'I keep mine in tenk so I don\'t forget', 'Last tip']), config()).notes).toEqual([]);
+        const twice = normalizePlan(textOnly(['tenk changed my gym', 'tenk again', 'Last tip']), config()).notes;
+        expect(twice).toContain('the hook names tenk');
+        expect(twice).toContain('tenk is named on 2 slides (1, 2)');
+        expect(normalizePlan(textOnly(['Hook', 'Link in bio to try tenk', 'x']), config()).notes.some((n) => n.includes('reads like an ad'))).toBe(true);
+    });
+
     it('says iPhone wherever a photo prompt means a phone', () => {
         expect(iphoneWording('Phone snapshot of a bench, a phone on the floor, two smartphones')).toBe('iPhone snapshot of a bench, an iPhone on the floor, two iPhones');
         expect(iphoneWording('iPhone photo, headphones on the bench')).toBe('iPhone photo, headphones on the bench');
@@ -248,7 +269,13 @@ describe("Michael's slideshow rules", () => {
         expect(out[0]?.text).toHaveLength(1);
         expect(out[0]?.text[0]).toMatchObject({ text: '1. Pack the bag the night before.', y: 0.12 });
         expect(out[1]?.text[0]?.text).toBe('2. Log your sets.');
-        // Not mixed: left alone.
+        // Worded labels too: "Day 1" blocks fold into "Day 1: …" when another slide says "Day 4: …".
+        const days = unifyNumbering([
+            { ...plan.slides[1]!, text: [block({ text: 'Day 1', y: 0.1, size: 0.045, maxLines: 1 }), block({ text: 'You forgot where everything is.', y: 0.16 })] },
+            { ...plan.slides[2]!, text: [block({ text: 'Day 4: log it, so next week you know where to restart', y: 0.1 })] },
+        ]);
+        expect(days[0]?.text.map((b) => b.text)).toEqual(['Day 1: You forgot where everything is.']);
+                // Not mixed: left alone.
         expect(unifyNumbering([slides[0]!])).toEqual([slides[0]]);
     });
 
@@ -257,7 +284,7 @@ describe("Michael's slideshow rules", () => {
         const { plan: out, notes } = normalizePlan(two, config());
         expect(out.slides.filter((s) => s.background.source === 'screenshot')).toHaveLength(1);
         expect(out.slides[3]?.background).toMatchObject({ source: 'generate', prompt: 'An ordinary iPhone snapshot at the gym that fits: rest timer' });
-        expect(notes).toContain('slide 4: a second app screenshot, so it gets a photo instead');
+        expect(notes).toContain('slide 4: a second app slide, so it gets a photo instead');
         const prompt = buildSlidesPrompt(config().product, { topic: 't', style: '- One app slide max.' }, config());
         expect(prompt).toContain("Michael's standing style notes (follow every one, in every slideshow):\n- One app slide max.");
     });
@@ -355,10 +382,20 @@ describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () 
         const ctx = await createRun(config({ slides: { chromePath: CHROME, mascot: MASCOT } }), { root: join(dir, 'runs-char'), log: silentLogger });
         const planned = await slidesPlanStage(ctx, { topic: 'first gym day', character: true });
         // The mode decides the visuals: the planner's stray pinterest-ref slide becomes a mascot slide.
-        expect(planned.stored.plan.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'screenshot']);
+        expect(planned.stored.plan.slides.map((x) => x.background.source)).toEqual(['character', 'character', 'character-app']);
         await slidesRenderStage(ctx);
         expect(calls.pins).toBe(0);
-        expect(calls.images).toHaveLength(2);
+        // All three are mascot drawings; the app slide's iPhone is laid over the third.
+        expect(calls.images).toHaveLength(3);
+        expect(String(calls.images[2]?.prompt)).toContain('there is no phone, screen, tablet or other device anywhere in the image');
+        // The compositor moves the centred mascot left over its own background colour and puts the iPhone on the right.
+        const appSlide = readFileSync(join(ctx.dir, 'slides', 'final', 'slide-03.html'), 'utf8');
+        expect(appSlide).toContain('class="phone side"');
+        expect(appSlide).toContain('class="bg presenter"');
+        // The fake drawing is solid #446688; JPEG may move each channel by a step or two.
+        const fill = (await readJson<Record<string, { fill?: string }>>(ctx, 'slides/backgrounds.json'))['3']?.fill ?? '';
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16));
+        expect([Math.abs(r! - 0x44), Math.abs(g! - 0x66), Math.abs(b! - 0x88)].every((d) => d <= 3)).toBe(true);
         for (const body of calls.images) {
             expect(body.image_urls).toEqual([MASCOT.referenceUrl]);
             expect(String(body.prompt)).toContain('The exact same character as in the reference image');

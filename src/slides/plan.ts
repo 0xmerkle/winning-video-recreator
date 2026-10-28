@@ -7,8 +7,8 @@ export const SLIDES_SYSTEM_PROMPT = `You plan organic TikTok photo slideshows (s
 How these posts work:
 1. Slide 1 is the hook: it alone decides whether people swipe. Big, plain, specific words (at most about 12), the kind people say out loud. Common patterns: "things I wish I knew", "POV:", "stop doing X", "how I finally…", a list promise ("5 …").
 2. Each body slide carries ONE idea in at most about 25 words, so it reads in two seconds. Keep the promise the hook made, in order. Format every body slide the same way: if they're numbered, every one is numbered in the same style (always a separate small number block above the text, or always "1." at the start of the text, never a mix).
-3. At most ONE slide shows the app (one real screenshot slide); every other slide is a photo.
-4. The last slide ("close") finishes the story: the last tip, or a short takeaway people would screenshot. It is NOT a call to action: never "link in bio", "download", "try", "follow for more" or the product's name on a slide. These are organic posts, not ads. The product shows up only where it genuinely helps a tip, as the one real screenshot slide in the middle, and the caption may mention it lightly.
+3. The product appears once, subtly. Either ONE slide shows the app with a real screenshot, on the tip where it genuinely helps (writing sets down, knowing what to lift next time, having a plan, seeing progress), or no slide shows it and ONE tip mentions the product by name in passing, the way a friend would ("I keep mine in tenk so I don't have to remember"). Never both, never more than once, never on the hook.
+4. The last slide ("close") finishes the story: the last tip, or a short takeaway people would screenshot. It is NOT a call to action: never "link in bio", "download", "try", "sign up" or "follow for more". These are organic posts, not ads. Apart from that one subtle appearance, the product's name stays off the slides; the caption may mention it lightly.
 5. Talk to the ICP's real pains and wants, in their words. Never talk down to beginners.
 
 Product truth: only claim the benefits we list. Respect the forbidden claims exactly. No invented stats, results, prices, reviews or user counts. Speak as the brand, never as a fake customer.
@@ -38,7 +38,8 @@ export function characterBrief(mascot: NonNullable<Config['slides']['mascot']>):
     return [
         'CHARACTER MODE: this slideshow stars our recurring mascot, not photos. Set mode "character".',
         `- The mascot: ${mascot.description}. Look: ${mascot.style}. Every character slide is drawn from the same reference image, so describe only what it does, never its design.`,
-        `- Every slide except the one optional screenshot slide uses background.source "character". Its prompt says the mascot's pose, expression and at most one or two simple props (a dumbbell, a bench, a water bottle, a towel, a bed, an iPhone held with its screen turned away), on ${mascot.background}. No scenery, no other characters, no text.`,
+        '- At most ONE slide may show the app: background.source "character-app", with a real screenshot id in "screenshot". The mascot stands on the left half presenting it (pointing at it, proud or relieved), and the screenshot is shown in an iPhone on the right half. Its prompt says only the mascot\'s pose and expression, facing right and pointing to the side; never mention the iPhone, it is added afterwards. Its text sits above, in the top band (top >= 0.09, bottom <= 0.30).',
+        `- Every other slide uses background.source "character". Its prompt says the mascot's pose, expression and at most one or two simple props (a dumbbell, a bench, a water bottle, a towel, a bed, an iPhone held with its screen turned away), on ${mascot.background}. No scenery, no other characters, no text.`,
         '- Teaching posts: the mascot demonstrates each point (doing the exercise, the right and wrong way side by side is fine). Story posts: the mascot lives through it (nervous at the door, proud after the set), and its expression carries the emotion.',
         '- Vary the pose and expression on every slide, and keep the mascot in the lower half or to one side so the text has the top. textSpace is usually "top".',
         '- Text style: "dark" (bold black text straight on the light background), like popular cartoon slideshows. Bold, short lines; the hook can be big (size 0.085-0.1).',
@@ -55,7 +56,7 @@ export function formatBrief(source: SourceSlideshow, f: SlideFormat, opts: { cha
         '- Same hook pattern, same number of slides (±1), the same job for each slide in the same order, the same amount of text per slide and the same text placement. Pick the text style closest to theirs.',
         "- New words for our product and our ICP. Never reuse their sentences or their exact hook; keep the rhythm.",
         opts.character
-            ? "- Visuals: use character mode with our mascot (see CHARACTER MODE), in place of the source's character or photos. App icons and other graphics become mascot slides or the one screenshot slide."
+            ? "- Visuals: use character mode with our mascot (see CHARACTER MODE), in place of the source's character or photos. App icons and other graphics become mascot slides or the one character-app slide."
             : '- Visuals: we can only make ordinary iPhone photos and show our real app screenshots. If the source uses a cartoon character, app icons or other graphics, keep its structure and use photos instead, and say so in complianceNotes.',
         "- Never mention or show the source creator, their brand or the apps they feature.",
     ].join('\n');
@@ -93,19 +94,26 @@ export function iphoneWording(prompt: string): string {
         .replace(/(^|[^iI])\b[Pp]hone(s?)\b/g, '$1iPhone$2');
 }
 
+// A slide label: "2", "3.", "Day 4", "Tip 2:", "Rule 3)".
+const LABEL = /^((?:day|tip|step|rule|week|no\.?)\s*)?\d{1,2}[.):]?$/i;
+const INLINE_LABEL = /^((?:day|tip|step|rule|week|no\.?)\s*)?\d{1,2}[.):]\s/i;
+
 /**
- * One numbering style per post. When some slides carry a separate number block ("2") and others start their text with
- * "3.", the separate blocks are folded into the text, so every slide reads "N. …".
+ * One numbering style per post. When some slides carry a separate label block ("2", "Day 3") and others start their
+ * text with one ("3. …", "Day 4: …"), the separate blocks are folded into the text, so every slide reads the same way.
  */
 export function unifyNumbering(slides: SlidePlan['slides']): SlidePlan['slides'] {
-    const isNumber = (t: string) => /^\d{1,2}[.)]?$/.test(t.trim());
-    const separate = slides.some((s) => s.text.length > 1 && isNumber(s.text[0]?.text ?? ''));
-    const inline = slides.some((s) => /^\d{1,2}[.)]\s/.test(s.text[0]?.text ?? ''));
+    const isLabel = (t: string) => LABEL.test(t.trim());
+    const separate = slides.some((s) => s.text.length > 1 && isLabel(s.text[0]?.text ?? ''));
+    const inline = slides.some((s) => INLINE_LABEL.test(s.text[0]?.text ?? ''));
     if (!(separate && inline)) return slides;
     return slides.map((s) => {
         const [first, next, ...rest] = s.text;
-        if (!first || !next || !isNumber(first.text)) return s;
-        return { ...s, text: [{ ...next, y: Math.min(next.y, first.y), text: `${first.text.replace(/[.)]$/, '')}. ${next.text}` }, ...rest] };
+        if (!first || !next || !isLabel(first.text)) return s;
+        const label = first.text.trim().replace(/[.):]$/, '');
+        // "Day 3: …" for worded labels, "3. …" for bare numbers.
+        const joined = /^\d+$/.test(label) ? `${label}. ${next.text}` : `${label}: ${next.text}`;
+        return { ...s, text: [{ ...next, y: Math.min(next.y, first.y), text: joined }, ...rest] };
     });
 }
 
@@ -116,25 +124,38 @@ export function normalizePlan(plan: SlidePlan, config: Config): { plan: SlidePla
     let screens = 0;
     const slides = unifyNumbering(plan.slides.slice(0, config.slides.maxSlides)).map((s, i) => {
         let background = { ...s.background, prompt: iphoneWording(s.background.prompt) };
-        // The mode decides the visuals: character posts draw the mascot, photo posts never do.
-        if (plan.mode === 'character' && background.source !== 'screenshot') background = { ...background, source: 'character', pinterestQuery: '' };
-        if (plan.mode !== 'character' && background.source === 'character') background = { ...background, source: 'generate' };
-        if (background.source === 'screenshot' && !ids.has(background.screenshot)) {
-            notes.push(`slide ${i + 1}: unknown screenshot "${background.screenshot}", so it gets a generated photo`);
-            background = { ...background, source: 'generate', screenshot: '' };
+        // The mode decides the visuals: character posts draw the mascot (a plain screenshot slide becomes the mascot
+        // presenting it), photo posts never do.
+        const character = plan.mode === 'character';
+        const showsApp = (src: string) => src === 'screenshot' || src === 'character-app';
+        if (character && background.source === 'screenshot') background = { ...background, source: 'character-app', prompt: background.prompt || 'standing on the left, proudly pointing at the screen beside it' };
+        if (character && !showsApp(background.source)) background = { ...background, source: 'character', pinterestQuery: '', screenshot: '' };
+        if (!character && background.source === 'character-app') background = { ...background, source: 'screenshot' };
+        if (!character && background.source === 'character') background = { ...background, source: 'generate' };
+        if (showsApp(background.source) && !ids.has(background.screenshot)) {
+            notes.push(`slide ${i + 1}: unknown screenshot "${background.screenshot}", so it doesn't show the app`);
+            background = { ...background, source: character ? 'character' : 'generate', screenshot: '' };
         }
-        // Michael's rule: at most one slide shows the app.
-        if (background.source === 'screenshot' && ++screens > 1) {
-            notes.push(`slide ${i + 1}: a second app screenshot, so it gets a photo instead`);
-            background = { ...background, source: 'generate', screenshot: '', prompt: background.prompt || `An ordinary iPhone snapshot at the gym that fits: ${s.purpose}` };
+        // Michael's rule: one slide shows the app, never more.
+        if (showsApp(background.source) && ++screens > 1) {
+            notes.push(`slide ${i + 1}: a second app slide, so it gets a ${character ? 'mascot' : 'photo'} instead`);
+            background = character
+                ? { ...background, source: 'character', screenshot: '' }
+                : { ...background, source: 'generate', screenshot: '', prompt: background.prompt || `An ordinary iPhone snapshot at the gym that fits: ${s.purpose}` };
         }
         if (background.source === 'pinterest-ref' && !background.pinterestQuery.trim()) background = { ...background, source: 'generate' };
         const role = i === Math.min(plan.slides.length, config.slides.maxSlides) - 1 && s.role !== 'hook' ? 'close' : s.role;
         return { ...s, index: i + 1, role, background, text: s.text.slice(0, 3).map(clampBlock).filter((b) => b.text) };
     });
     if (plan.slides.length > slides.length) notes.push(`kept the first ${slides.length} of ${plan.slides.length} slides`);
-    const salesy = new RegExp(`link in bio|download|sign up|try ${escapeRe(config.product.name)}|\\b${escapeRe(config.product.name)}\\b`, 'i');
+    const salesy = new RegExp(`link in bio|download|sign up|try ${escapeRe(config.product.name)}`, 'i');
     for (const s of slides) if (s.text.some((b) => salesy.test(b.text))) notes.push(`slide ${s.index} reads like an ad ("${s.text.map((b) => b.text).join(' / ').slice(0, 80)}")`);
+    // Michael's rule: the product appears once, subtly: one app slide, or one mention by name in a tip.
+    const named = new RegExp(`\\b${escapeRe(config.product.name)}\\b`, 'i');
+    const mentions = slides.filter((s) => s.text.some((b) => named.test(b.text)));
+    if (mentions.some((s) => s.role === 'hook')) notes.push(`the hook names ${config.product.name}`);
+    if (mentions.length > 1) notes.push(`${config.product.name} is named on ${mentions.length} slides (${mentions.map((s) => s.index).join(', ')})`);
+    if (!screens && !mentions.length) notes.push(`${config.product.name} doesn't appear: no app slide and no mention`);
     const textStyle = config.slides.textStyle === 'auto' ? plan.textStyle : config.slides.textStyle;
     return { plan: { ...plan, textStyle, slides }, notes };
 }
@@ -154,7 +175,7 @@ ${plan.slides
     .map(
         (s) => `## ${s.index}. ${s.role} · ${s.purpose}
 ${s.text.map((b) => `- "${b.text}" (x ${b.x.toFixed(2)}, y ${b.y.toFixed(2)} ${b.anchor}, w ${b.width.toFixed(2)}, size ${b.size.toFixed(3)}, ≤${b.maxLines} lines)`).join('\n')}
-- Background: ${s.background.source === 'screenshot' ? `screenshot **${s.background.screenshot}**` : `${s.background.source}${s.background.pinterestQuery ? ` ("${s.background.pinterestQuery}")` : ''}: ${s.background.prompt}`} · text space ${s.background.textSpace}`,
+- Background: ${s.background.source === 'screenshot' ? `screenshot **${s.background.screenshot}**` : s.background.source === 'character-app' ? `mascot presenting screenshot **${s.background.screenshot}**: ${s.background.prompt}` : `${s.background.source}${s.background.pinterestQuery ? ` ("${s.background.pinterestQuery}")` : ''}: ${s.background.prompt}`} · text space ${s.background.textSpace}`,
     )
     .join('\n\n')}
 
