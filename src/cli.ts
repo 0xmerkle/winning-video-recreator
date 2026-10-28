@@ -9,6 +9,9 @@ import { hasHiggsfieldKey, hasSecret, loadEnv } from './lib/env.js';
 import { consoleLogger } from './lib/log.js';
 import { runAll, runStage, runWatchlist, STAGES, type StageName, writeSummary } from './pipeline.js';
 import { createRun, latestRunId, openRun, readCosts, RUNS_ROOT, sumCosts } from './run.js';
+import { parseLink } from './sources/links.js';
+import { fixStage, renderFixMarkdown } from './stages/fix.js';
+import { qaStage, renderQaMarkdown } from './stages/qa.js';
 
 const HELP = `winning-video-recreator (wvr)
 
@@ -17,8 +20,15 @@ Usage:
 
 Commands:
   all                 Run every stage: scrape, rank, download, analyze, recreate, render
+  link <url> [url...] Recreate these TikTok/Instagram videos for the config's product: a new run with
+                      only these links (the config's accounts are ignored), every stage
   scrape|rank|download|analyze|recreate|render
                       Run one stage (on --run <id>, or the latest run; scrape starts a new run)
+  qa                  Verify a rendered video (deterministic checks + vision review); writes
+                      videos/<id>/qa/<label>/qa.md. Exit code 2 when QA fails, 3 when blocked
+  fix                 Rewrite only the shots QA flagged (videos/<id>/qa/<mode>/qa.json) with Claude, keeping
+                      every other shot identical so its clip is reused. Backs up the shot list, prints the
+                      changes and the re-render estimate. Never renders
   summary             Rewrite runs/<id>/summary.md
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
@@ -36,6 +46,14 @@ Options:
       --top <n>         Override topN
       --fixtures <path> Scrape from a normalized fixtures file instead of Apify
       --only <videoId>  Limit analyze/recreate/render to one video id (e.g. tiktok:123)
+      --note <text>     With "link": why the video works, passed to the script writer
+      --video <path>    With "qa": check this file instead of the render's own final.mp4
+      --shotlist <path> With "qa": grade against this shot list
+      --label <name>    With "qa": evidence folder name (default: the render mode)
+      --no-vision       With "qa": deterministic checks only (free)
+      --shots <list>    With "fix": rewrite these shots (e.g. 2,3) instead of QA's list
+      --force           With "fix": rewrite again although the shot list was already fixed from this QA
+      --json            With "fix": print the result as JSON
   -w, --watchlist <path>  Watchlist JSON for "watch": { maxUsdTotal, configs: [paths] }
   -h, --help
 `;
@@ -55,6 +73,14 @@ async function main(): Promise<void> {
             top: { type: 'string' },
             fixtures: { type: 'string' },
             only: { type: 'string' },
+            note: { type: 'string' },
+            video: { type: 'string' },
+            shotlist: { type: 'string' },
+            label: { type: 'string' },
+            'no-vision': { type: 'boolean', default: false },
+            shots: { type: 'string' },
+            force: { type: 'boolean', default: false },
+            json: { type: 'boolean', default: false },
             watchlist: { type: 'string', short: 'w' },
             help: { type: 'boolean', short: 'h', default: false },
         },
@@ -83,7 +109,9 @@ async function main(): Promise<void> {
     }
 
     const configPath = await resolveConfigPath(command, values);
-    const raw = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
+    let raw = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
+    // `link` replaces the config's sources with the given URLs, so a links-only config (no accounts) is valid input.
+    if (command === 'link') raw = { ...raw, accounts: [], links: positionals.slice(1).map((url) => ({ url, note: (values.note as string | undefined) ?? '' })) };
     const config: Config = applyOverrides(parseConfig(raw), values);
     if (command === 'validate') {
         console.log(`OK: ${configPath} (${config.accounts.length} accounts, topN ${config.topN}, render ${config.render.mode})`);
@@ -96,6 +124,34 @@ async function main(): Promise<void> {
         if (from && !STAGES.includes(from)) throw new Error(`--from must be one of ${STAGES.join(', ')}`);
         ctx.log.info(`Run ${ctx.runId} -> ${ctx.dir}`);
         console.log(`\n${await runAll(ctx, { from })}`);
+        return;
+    }
+
+    if (command === 'link') {
+        if (!config.links.length) throw new Error('link needs at least one TikTok or Instagram URL');
+        const linked = config;
+        linked.links.forEach((l) => parseLink(l)); // fail fast on a bad URL, before a run folder exists
+        const ctx = await createRun(linked);
+        ctx.log.info(`Run ${ctx.runId} -> ${ctx.dir} (${linked.links.length} link(s), product ${linked.product.name})`);
+        console.log(`\n${await runAll(ctx)}`);
+        return;
+    }
+
+    if (command === 'qa') {
+        const ctx = await openRun(values.run ?? (await requireLatest()), config);
+        const mode = (values.mode as 'mock' | 'draft' | 'final' | undefined) ?? undefined;
+        const reports = await qaStage(ctx, { only: values.only, mode, videoPath: values.video, shotlistPath: values.shotlist, label: values.label, vision: !values['no-vision'] });
+        for (const r of reports) console.log(`\n${renderQaMarkdown(r)}`);
+        process.exitCode = reports.some((r) => r.outcome === 'blocked') ? 3 : reports.some((r) => r.outcome === 'fail') ? 2 : 0;
+        return;
+    }
+
+    if (command === 'fix') {
+        const ctx = await openRun(values.run ?? (await requireLatest()), config);
+        const mode = values.mode === 'final' ? 'final' : 'draft';
+        const shots = values.shots ? values.shots.split(',').map((x) => Number(x.trim())).filter(Number.isInteger) : undefined;
+        const results = await fixStage(ctx, { only: values.only, mode, shots, force: values.force });
+        console.log(values.json ? JSON.stringify(results, null, 2) : results.map(renderFixMarkdown).join('\n\n'));
         return;
     }
 
@@ -133,7 +189,7 @@ async function requireLatest(): Promise<string> {
  */
 async function resolveConfigPath(command: string, v: Record<string, unknown>): Promise<string> {
     if (v.config) return v.config as string;
-    const usesExistingRun = command === 'summary' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
+    const usesExistingRun = command === 'summary' || command === 'qa' || command === 'fix' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
     if (usesExistingRun) {
         const runId = (v.run as string | undefined) ?? (await latestRunId());
         const saved = runId ? join(RUNS_ROOT, runId, 'config.json') : null;

@@ -7,7 +7,7 @@ import type { PlannedShot, ShotList } from './schema.js';
  * timing and composition and fills product details into fixed templates. Good enough to exercise
  * render; not good enough to post.
  */
-export function stubShotList(breakdown: Breakdown, product: Product, maxShots: number): ShotList {
+export function stubShotList(breakdown: Breakdown, product: Product, maxShots: number, recordings: { id: string }[] = []): ShotList {
     const src = breakdown.shots.length ? breakdown.shots : [{ index: 1, startSeconds: 0, endSeconds: breakdown.durationSeconds, framing: 'medium', cameraAngle: 'eye level', cameraMovement: 'handheld', setting: 'home', subject: 'presenter', action: '', onScreenText: '', textStyle: '', transitionIn: 'opens cold', lighting: 'natural' }];
     // Merge adjacent shots down to maxShots, preserving total duration.
     const groups: (typeof src)[] = [];
@@ -42,9 +42,12 @@ export function stubShotList(breakdown: Breakdown, product: Product, maxShots: n
                 : `Vertical 9:16 UGC selfie video, ${first.framing}, ${presenter}, ${isHook ? 'surprised expression, leaning into the lens' : 'talking enthusiastically to the camera'}, ${first.cameraMovement} camera, bright apartment, natural light, shot on iPhone`,
             onScreenText: isHook ? `POV: you just found ${product.name}` : isLast ? product.cta || '' : '',
             voiceoverLine: line,
+            delivery: '',
             transition: first.transitionIn,
             usesProductImage,
             usesPresenter: !usesProductImage,
+            // Product shots of an app show the real app, cycling through the recordings.
+            screenRecording: usesProductImage && recordings.length ? (recordings[Math.floor(i / 2) % recordings.length] as { id: string }).id : '',
         };
     });
     return {

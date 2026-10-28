@@ -6,6 +6,8 @@ import { ApifyClient } from 'apify-client';
 import { getSecret } from '../lib/env.js';
 import { addCost, type RunContext, writeJson } from '../run.js';
 import { buildInstagramInput, type InstagramReelItem, normalizeInstagram } from '../sources/instagram.js';
+import { asPicked, buildInstagramPostInput, buildTikTokPostInput, matchLink, parseLink } from '../sources/links.js';
+import { ScrapeCreatorsClient } from '../sources/scrapecreators.js';
 import { buildTikTokInput, normalizeTikTok, type TikTokItem } from '../sources/tiktok.js';
 import type { Video } from '../types.js';
 
@@ -76,29 +78,90 @@ export async function scrapeFromApify(ctx: RunContext): Promise<ScrapeResult> {
             perAccount.push({ platform: account.platform, handle: account.handle, count: 0, error: String(r.reason) });
         }
     });
-    return { videos, perAccount };
+    // Picked links go last, so when an account scrape returned the same video, the picked copy wins the dedup.
+    const picked = await scrapeLinks(ctx, client, igFollowers);
+    return { videos: [...videos, ...picked.videos], perAccount: [...perAccount, ...picked.perAccount] };
+}
+
+/** Fetches the user's picked links: one Actor run per platform, with the video stored for download like profile scrapes. */
+async function scrapeLinks(ctx: RunContext, client: ApifyClient, igFollowers: Map<string, number>): Promise<ScrapeResult> {
+    const links = ctx.config.links.map(parseLink);
+    const out: ScrapeResult = { videos: [], perAccount: [] };
+    for (const platform of ['tiktok', 'instagram'] as const) {
+        const batch = links.filter((l) => l.platform === platform);
+        if (!batch.length) continue;
+        try {
+            const input = platform === 'tiktok' ? buildTikTokPostInput(batch, ctx.config) : buildInstagramPostInput(batch);
+            const actor = platform === 'tiktok' ? ctx.config.scrape.tiktokActor : ctx.config.scrape.instagramPostActor;
+            const { runId, items } = await callActor(ctx, client, actor, input, `${platform}:links`);
+            await writeJson(ctx, `scrape/raw-${platform}-links.json`, items);
+            const found: Video[] = [];
+            for (const item of items) {
+                const video = platform === 'tiktok' ? normalizeTikTok(item as TikTokItem, '') : normalizeInstagram(item as InstagramReelItem, '', null);
+                if (!video) continue;
+                const withFollowers = video.followers === null ? { ...video, followers: igFollowers.get(video.handle.toLowerCase()) ?? null } : video;
+                found.push(asPicked(withFollowers, matchLink(video, batch, (item as InstagramReelItem).shortCode)));
+            }
+            const missing = batch.filter((l) => !found.some((v) => v.pick?.link === l.url));
+            if (missing.length) ctx.log.warn(`No video returned for ${missing.length} link(s) (photo posts, private or deleted?)`, { links: missing.map((l) => l.url) });
+            out.videos.push(...found);
+            out.perAccount.push({ platform, handle: '(links)', count: found.length, runId });
+        } catch (error) {
+            ctx.log.error(`Scrape failed for ${platform} links`, { error: String(error) });
+            out.perAccount.push({ platform, handle: '(links)', count: 0, error: String(error) });
+        }
+    }
+    return out;
 }
 
 export async function scrapeFromFixtures(ctx: RunContext, path: string): Promise<ScrapeResult> {
     const videos = JSON.parse(await readFile(resolve(path), 'utf8')) as Video[];
     const wanted = new Set(ctx.config.accounts.map((a) => `${a.platform}:${a.handle.toLowerCase()}`));
     const kept = videos.filter((v) => wanted.has(`${v.platform}:${v.handle.toLowerCase()}`));
-    const perAccount = ctx.config.accounts.map((a) => ({
+    const perAccount: ScrapeResult['perAccount'] = ctx.config.accounts.map((a) => ({
         platform: a.platform,
         handle: a.handle,
         count: kept.filter((v) => v.platform === a.platform && v.handle.toLowerCase() === a.handle.toLowerCase()).length,
     }));
-    return { videos: kept, perAccount };
+    const links = ctx.config.links.map(parseLink);
+    const picked = links.flatMap((l) => {
+        const v = videos.find((x) => x.platform === l.platform && (x.url === l.url || (l.nativeId !== null && (x.nativeId === l.nativeId || x.url.includes(l.nativeId)))));
+        return v ? [asPicked(v, l)] : [];
+    });
+    if (links.length) perAccount.push({ platform: 'links', handle: '(links)', count: picked.length });
+    return { videos: [...kept, ...picked], perAccount };
+}
+
+/** Picked links through Scrape Creators: one call per link (stats, CDN video URL, transcript). */
+export async function scrapeFromScrapeCreators(ctx: RunContext, client = new ScrapeCreatorsClient()): Promise<ScrapeResult> {
+    if (ctx.config.accounts.length) throw new Error('scrape.source=scrapecreators handles links only; remove accounts or use scrape.source=apify');
+    const videos: Video[] = [];
+    const perAccount: ScrapeResult['perAccount'] = [];
+    for (const link of ctx.config.links.map(parseLink)) {
+        try {
+            const video = await client.video(link);
+            if (video) videos.push(asPicked(video, link));
+            else ctx.log.warn(`No video returned for ${link.url} (photo post, private or deleted?)`);
+        } catch (error) {
+            ctx.log.error(`Scrape Creators failed for ${link.url}`, { error: String(error) });
+            perAccount.push({ platform: link.platform, handle: '(links)', count: 0, error: String(error) });
+        }
+    }
+    perAccount.push({ platform: 'links', handle: '(links)', count: videos.length });
+    // Scrape Creators bills credits, not dollars; the ledger keeps the count in the item text.
+    await addCost(ctx, { service: 'scrapecreators', item: `links: ${client.credits} credits`, usd: 0, estimated: true });
+    return { videos, perAccount };
 }
 
 /** Stage 1: scrape each configured account and write scrape/videos.json (normalized Video[]). */
 export async function scrapeStage(ctx: RunContext): Promise<ScrapeResult> {
     const fixtures = ctx.config.scrape.fixtures;
-    const result = fixtures ? await scrapeFromFixtures(ctx, fixtures) : await scrapeFromApify(ctx);
+    const source = ctx.config.scrape.source;
+    const result = fixtures ? await scrapeFromFixtures(ctx, fixtures) : source === 'scrapecreators' ? await scrapeFromScrapeCreators(ctx) : await scrapeFromApify(ctx);
     const dedup = [...new Map(result.videos.map((v) => [v.id, v])).values()];
     await writeJson(ctx, 'scrape/videos.json', dedup);
-    await writeJson(ctx, 'scrape/summary.json', { source: fixtures ? `fixtures:${fixtures}` : 'apify', perAccount: result.perAccount, total: dedup.length });
-    ctx.log.info(`Scraped ${dedup.length} videos`, { source: fixtures ? 'fixtures' : 'apify' });
-    if (dedup.length === 0) throw new Error('No videos scraped. Check account handles and scrape/summary.json.');
+    await writeJson(ctx, 'scrape/summary.json', { source: fixtures ? `fixtures:${fixtures}` : source, perAccount: result.perAccount, total: dedup.length });
+    ctx.log.info(`Scraped ${dedup.length} videos`, { source: fixtures ? 'fixtures' : source });
+    if (dedup.length === 0) throw new Error('No videos scraped. Check account handles, links and scrape/summary.json.');
     return { ...result, videos: dedup };
 }

@@ -6,6 +6,13 @@ import { readJson, type RunContext, runPath, safeId, writeJson, writeText } from
 import type { RankedVideo } from '../types.js';
 import { vttToTranscript } from '../analyzers/transcript.js';
 
+/** TikTok's CDN refuses bare requests; a browser user agent and a TikTok referer get the file (Scrape Creators links). */
+export function cdnHeaders(url: string): Record<string, string> {
+    const host = new URL(url).hostname;
+    if (!/tiktokcdn|tiktokv|byteoversea|cdninstagram|fbcdn/.test(host)) return {};
+    return { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Referer: host.includes('tiktok') ? 'https://www.tiktok.com/' : 'https://www.instagram.com/' };
+}
+
 export interface DownloadRecord {
     id: string;
     path: string | null;
@@ -29,7 +36,7 @@ export async function downloadStage(ctx: RunContext): Promise<DownloadRecord[]> 
         try {
             if (!existsSync(path)) {
                 if (!video.videoUrl) throw new Error('no video url');
-                const { bytes } = await downloadFile(video.videoUrl, path, { headers: apifyAuthHeaders(video.videoUrl) });
+                const { bytes } = await downloadFile(video.videoUrl, path, { headers: { ...cdnHeaders(video.videoUrl), ...apifyAuthHeaders(video.videoUrl) } });
                 record.bytes = bytes;
             }
             record.path = path;
