@@ -22,7 +22,8 @@ import { addCost, readCosts, readJson, readJsonIfExists, type RunContext, sumCos
 import { assertGenerated, backgroundPrompt, type Picked, type Pin, pickReferences, requestHash, searchPins, takesReferences } from '../slides/backgrounds.js';
 import { withChrome, type ChromePage } from '../slides/chrome.js';
 import { composeSlide, contactSheet, layoutProblems, type SlideBackground, type SlideMetrics, type SlideStyle } from '../slides/compose.js';
-import { buildSlidesPrompt, normalizePlan, renderSlidesMarkdown, SLIDES_SYSTEM_PROMPT } from '../slides/plan.js';
+import { buildSlidesPrompt, formatBrief, normalizePlan, renderSlidesMarkdown, SLIDES_SYSTEM_PROMPT } from '../slides/plan.js';
+import { analyzeSlideshow, downloadSlides, fetchSlideshow, renderSourceMarkdown } from '../slides/source.js';
 import { clampBlock, type Slide, type SlideLayout, SlidePlanSchema, type StoredSlidePlan, type TextBlock } from '../slides/schema.js';
 import { placeText, reviewSlides, type SlideReview, worst } from '../slides/vision.js';
 import { ScrapeCreatorsClient } from '../sources/scrapecreators.js';
@@ -76,21 +77,38 @@ function blocksFor(layout: SlideLayout | null, slide: Slide): TextBlock[] {
 }
 
 /** Plans a slideshow from a topic. Costs one Claude call; renders a free preview. */
-export async function slidesPlanStage(ctx: RunContext, input: { topic: string; note?: string; icp?: string; style?: string }): Promise<SlidesPlanResult> {
+export async function slidesPlanStage(ctx: RunContext, input: { topic: string; note?: string; icp?: string; style?: string; source?: string }): Promise<SlidesPlanResult> {
     if (!hasSecret('OPENROUTER_API_KEY')) throw new Error('slides plan needs OPENROUTER_API_KEY');
-    if (!input.topic.trim()) throw new Error('slides plan needs a topic');
-    ctx.log.info(`Planning a slideshow: ${input.topic}`);
+    if (!input.topic.trim() && !input.source) throw new Error('slides plan needs a topic or a source slideshow (--from)');
+    // A remake: read the source slideshow's format first and plan in that format.
+    let format: string | undefined;
+    let source: StoredSlidePlan['source'];
+    if (input.source) {
+        if (!hasSecret('SCRAPECREATORS_API_KEY')) throw new Error('slides plan --from needs SCRAPECREATORS_API_KEY');
+        const sc = new ScrapeCreatorsClient();
+        const s = await fetchSlideshow(sc, input.source);
+        await addCost(ctx, { service: 'scrapecreators', item: `slides source: ${sc.credits} credits`, usd: 0, estimated: true });
+        const files = await downloadSlides(s, join(ctx.dir, 'slides', 'source'));
+        const { format: f } = await analyzeSlideshow(ctx, s, files);
+        await writeJson(ctx, 'slides/source.json', { source: { ...s, images: s.images.length }, format: f });
+        await writeText(ctx, 'slides/source.md', renderSourceMarkdown(s, f));
+        format = formatBrief(s, f);
+        source = { url: s.url, handle: s.handle, views: s.views, saves: s.saves, mode: f.mode, hookPattern: f.hookPattern };
+        ctx.log.info(`Source @${s.handle}: ${f.mode}, "${f.hookPattern}", ${f.slides.length} slides`);
+    }
+    const topic = input.topic.trim() || `The same subject as the source slideshow, made for tenk's audience`;
+    ctx.log.info(`Planning a slideshow: ${topic}`);
     const res = await claudeStructured(ctx, {
         system: SLIDES_SYSTEM_PROMPT,
-        content: [{ type: 'text', text: buildSlidesPrompt(ctx.config.product, input, ctx.config) }],
+        content: [{ type: 'text', text: buildSlidesPrompt(ctx.config.product, { ...input, topic, format }, ctx.config) }],
         schema: SlidePlanSchema,
         label: 'slides plan',
     });
     const { plan, notes } = normalizePlan(res.data, ctx.config);
     for (const n of notes) ctx.log.warn(n);
-    const stored: StoredSlidePlan = { createdAt: new Date().toISOString(), model: res.model, topic: input.topic, note: input.note ?? '', icp: input.icp ?? '', style: input.style ?? '', plan };
+    const stored: StoredSlidePlan = { createdAt: new Date().toISOString(), model: res.model, topic, note: input.note ?? '', icp: input.icp ?? '', style: input.style ?? '', ...(source ? { source } : {}), plan };
     await writeJson(ctx, 'slides/plan.json', stored);
-    await writeText(ctx, 'slides/plan.md', renderSlidesMarkdown(plan, input.topic));
+    await writeText(ctx, 'slides/plan.md', renderSlidesMarkdown(plan, topic));
     const { previews, sheet } = await composeAll(ctx, stored, 'preview', null);
     const { usd, photos } = estimateRenderUsd(ctx, plan);
     ctx.log.info(`Planned ${plan.slides.length} slides (${photos} photos). Rendering would cost about $${usd.toFixed(2)}.`);

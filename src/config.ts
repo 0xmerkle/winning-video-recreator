@@ -179,7 +179,7 @@ export const ConfigSchema = z.object({
             /** Sume Image Router model for slide backgrounds (same catalog id as render.sumeImageModel). */
             imageModel: z.string().default('nano-banana-2.1'),
             /** auto lets the planner choose per post; outline = white with a black outline; box = black on white boxes. */
-            textStyle: z.enum(['auto', 'outline', 'box']).default('auto'),
+            textStyle: z.enum(['auto', 'outline', 'box', 'plain']).default('auto'),
             font: z.enum(['poppins', 'tiktok-sans']).default('poppins'),
             fontsDir: z.string().default('assets/fonts'),
             /** Light phone-camera finish on generated photos (grain, slight softness, JPEG), so they look less AI-clean. */

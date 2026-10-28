@@ -17,7 +17,8 @@ import { createRun, readCosts, readJson } from '../src/run.js';
 import { assertGenerated, backgroundPrompt, pinsFromSearch, takesReferences } from '../src/slides/backgrounds.js';
 import { withChrome } from '../src/slides/chrome.js';
 import { composeSlide, fontFaces, layoutProblems, type SlideMetrics, slideHtml } from '../src/slides/compose.js';
-import { buildSlidesPrompt, iphoneWording, normalizePlan, unifyNumbering } from '../src/slides/plan.js';
+import { buildSlidesPrompt, formatBrief, iphoneWording, normalizePlan, unifyNumbering } from '../src/slides/plan.js';
+import { type SlideFormat, slideshowFromScrape } from '../src/slides/source.js';
 import type { SlideLayout, SlidePlan, TextBlock } from '../src/slides/schema.js';
 import { decideSlides, slidesEditStage, slidesPlanStage, slidesRenderStage } from '../src/stages/slides.js';
 import type { SlideReview } from '../src/slides/vision.js';
@@ -309,5 +310,76 @@ describe.skipIf(!hasChrome)('slides plan -> render -> edit (fake services)', () 
         await expect(slidesRenderStage(ctx)).rejects.toThrow(/over slides.maxUsdPerSet/);
         expect(calls.images).toHaveLength(0);
         expect(calls.pins).toBe(0);
+    });
+});
+
+const photoPost = (images: string[]) => ({
+    aweme_detail: {
+        aweme_id: '7601858582111538435', desc: 'Ranking fitness apps', create_time: 1769900000,
+        statistics: { play_count: 163615, collect_count: 759, digg_count: 2056, share_count: 34 },
+        author: { unique_id: 'redbrogains', follower_count: 6031 },
+        image_post_info: { images: images.map((u) => ({ display_image: { url_list: [`${u}.webp?x=1`, `${u}.jpeg?x=1`] } })) },
+    },
+});
+
+const sourceFormat: SlideFormat = {
+    mode: 'character', hookPattern: 'ranking X so you don\'t have to', hookText: 'Ranking Fitness Apps', textStyle: 'plain', textNotes: 'bold title, small verdict',
+    look: 'a gold muscle mascot on light grey', slides: [{ index: 1, role: 'hook', shows: 'mascot on a bench', text: 'Ranking Fitness Apps', placement: 'top centre' }],
+    productIntegration: 'app icons with stars', whyItWorks: 'rankings invite debate',
+};
+
+describe('remaking a slideshow that works', () => {
+    it('reads every slide of a TikTok photo post, preferring the JPEG rendition', () => {
+        const s = slideshowFromScrape(photoPost(['https://p16.tiktokcdn-us.com/a', 'https://p16.tiktokcdn-us.com/b']), 'https://www.tiktok.com/@redbrogains/photo/7601858582111538435');
+        expect(s).toMatchObject({ handle: 'redbrogains', views: 163615, saves: 759, followers: 6031, posted: '2026-01-31' });
+        expect(s?.images).toEqual(['https://p16.tiktokcdn-us.com/a.jpeg?x=1', 'https://p16.tiktokcdn-us.com/b.jpeg?x=1']);
+        expect(slideshowFromScrape({ aweme_detail: { aweme_id: '1' } }, 'u')).toBeNull();
+    });
+
+    it('asks for the same format in new words, photos instead of characters, and never the source creator', () => {
+        const brief = formatBrief(slideshowFromScrape(photoPost(['https://x/a']), 'u')!, sourceFormat);
+        expect(brief).toContain('@redbrogains: 163,615 views, 759 saves');
+        expect(brief).toContain('"mode": "character"');
+        expect(brief).toContain('Never reuse their sentences');
+        expect(brief).toContain('use photos instead');
+        expect(brief).toContain('Never mention or show the source creator');
+        expect(buildSlidesPrompt(config().product, { topic: 't', format: brief }, config())).toContain(brief);
+    });
+
+    it('draws the plain look as white text with only a soft shadow', () => {
+        const html = slideHtml({ kind: 'placeholder', label: 'x' }, [block()], { textStyle: 'plain', font: 'poppins', fontsDir: join(dir, 'no-fonts') });
+        expect(html).toContain('.t{color:#fff;font-weight:600;text-shadow:');
+        expect(html).not.toContain('-webkit-text-stroke-color');
+        expect(html).toContain('OUTLINE = false');
+        // White plain text needs a darker backdrop behind an app screenshot (light UI blurs to light grey).
+        expect(slideHtml({ kind: 'screenshot', path: '/x.png' }, [block()], { textStyle: 'plain', font: 'poppins', fontsDir: 'f' })).toContain('brightness(.5)');
+        expect(slideHtml({ kind: 'screenshot', path: '/x.png' }, [block()], { textStyle: 'box', font: 'poppins', fontsDir: 'f' })).toContain('brightness(.8)');
+    });
+
+    it.skipIf(!hasChrome)('plans a remake: fetches the post, reads its format, and plans in that format', async () => {
+        const claudeCalls: string[] = [];
+        process.env.OPENROUTER_API_KEY = 'k';
+        process.env.SCRAPECREATORS_API_KEY = 'k';
+        const json = (d: unknown) => new Response(JSON.stringify(d));
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+            if (url.startsWith('http://127.0.0.1')) return realFetch(url, init);
+            if (url.startsWith('https://api.scrapecreators.com/v2/tiktok/video')) return json({ success: true, credits_charged: 1, ...photoPost(['https://p16.tiktokcdn-us.com/a', 'https://p16.tiktokcdn-us.com/b']) });
+            if (url.startsWith('https://p16.tiktokcdn-us.com/')) return new Response(readFileSync(thumbJpg));
+            if (url.startsWith('https://openrouter.ai')) {
+                const body = JSON.parse(String(init?.body));
+                const isFormat = String(body.messages[0].content).includes('analyse short-form');
+                claudeCalls.push(isFormat ? 'format' : JSON.stringify(body.messages[1].content));
+                return json({ model: 'anthropic/claude-sonnet-5.5', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(isFormat ? sourceFormat : plan) } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.01 } });
+            }
+            throw new Error(`unexpected fetch ${url}`);
+        });
+        const ctx = await createRun(config(), { root: join(dir, 'runs-remake'), log: silentLogger });
+        const r = await slidesPlanStage(ctx, { topic: '', source: 'https://www.tiktok.com/@redbrogains/photo/7601858582111538435' });
+        expect(claudeCalls[0]).toBe('format');
+        expect(claudeCalls[1]).toContain('Copy the FORMAT of this slideshow');
+        expect(r.stored.source).toMatchObject({ handle: 'redbrogains', mode: 'character', views: 163615 });
+        expect(r.stored.topic).toContain('same subject as the source');
+        expect(existsSync(join(ctx.dir, 'slides', 'source', 'source-02.jpg'))).toBe(true);
+        expect(readFileSync(join(ctx.dir, 'slides', 'source.md'), 'utf8')).toContain('Hook: ranking X');
     });
 });

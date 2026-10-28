@@ -35,7 +35,7 @@ export const SlidePlanSchema = z.object({
     angle: z.string().describe('The ICP pain or desire this slideshow speaks to, and why it will land'),
     hookPattern: z.string().describe('The hook pattern, e.g. "things I wish I knew", "POV", "stop doing X"'),
     look: z.string().describe('One visual look shared by every photo so the set feels like one post: the kind of place, the time of day and light, the people in it. Ordinary real phone photos, never cinematic'),
-    textStyle: z.enum(['outline', 'box']).describe('outline: white text with a thin black outline, for photos with calm space; box: black text on white rounded boxes, for busy photos or text-heavy posts'),
+    textStyle: z.enum(['outline', 'box', 'plain']).describe('outline: white text with a thin black outline, for photos with calm space; box: black text on white rounded boxes, for busy photos or text-heavy posts; plain: smaller white text with only a soft shadow, the most common look on top slideshows, for darker or calmer photos'),
     slides: z.array(SlideSchema),
     caption: z.string().describe('Post caption for our account'),
     hashtags: z.array(z.string()),
@@ -54,6 +54,8 @@ export interface StoredSlidePlan {
     icp: string;
     /** Michael's standing style notes used for this plan. */
     style?: string;
+    /** The slideshow this one copies the format of, when it's a remake. */
+    source?: { url: string; handle: string; views: number; saves: number; mode: string; hookPattern: string };
     plan: SlidePlan;
 }
 

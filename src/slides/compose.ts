@@ -18,9 +18,9 @@ export const FRAME = { width: 1080, height: 1920 };
 export const PHONE = { top: 0.29, height: 0.56 };
 const MIN_FONT = 0.03;
 
-export type TextStyle = 'outline' | 'box';
+export type TextStyle = 'outline' | 'box' | 'plain';
 // Box lines sit close enough that their padded boxes touch, like TikTok's joined text background.
-const LINE_HEIGHT: Record<TextStyle, number> = { outline: 1.16, box: 1.3 };
+const LINE_HEIGHT: Record<TextStyle, number> = { outline: 1.16, box: 1.3, plain: 1.22 };
 
 export type SlideFont = 'poppins' | 'tiktok-sans';
 
@@ -85,7 +85,7 @@ export function slideHtml(bg: SlideBackground, blocks: TextBlock[], style: Slide
 ${fontFaces(style.fontsDir, style.font)}
 html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#111}
 .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.blur{filter:blur(48px) brightness(.8) saturate(1.05) sepia(.15);transform:scale(1.2)}
+.blur{filter:blur(48px) brightness(${style.textStyle === 'plain' ? '.5' : '.8'}) saturate(1.05) sepia(.15);transform:scale(1.2)}
 .phone{position:absolute;left:50%;transform:translateX(-50%);top:${(PHONE.top * H).toFixed(0)}px;height:${(PHONE.height * H).toFixed(0)}px;border-radius:56px;box-shadow:0 30px 90px rgba(0,0,0,.5)}
 .ph{background:linear-gradient(160deg,#3a4150,#14161b)}
 .label{position:absolute;left:70px;right:150px;bottom:420px;color:#9aa3b2;font:500 30px/1.3 -apple-system,Helvetica,Arial,sans-serif}
@@ -96,7 +96,10 @@ ${
 .t span{padding:.13em .38em;border-radius:.3em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .t .bgl{background:#fff;color:transparent}
 .t .fg{position:absolute;inset:0}`
-        : `.t{color:#fff;font-weight:700;letter-spacing:-0.005em;paint-order:stroke fill;-webkit-text-stroke-color:#000}`
+        : style.textStyle === 'plain'
+          ? // The look of most top slideshows: smaller white text, medium weight, only a soft shadow for contrast.
+            `.t{color:#fff;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.55),0 2px 14px rgba(0,0,0,.35)}`
+          : `.t{color:#fff;font-weight:700;letter-spacing:-0.005em;paint-order:stroke fill;-webkit-text-stroke-color:#000}`
 }
 </style></head><body>
 ${background}
@@ -105,13 +108,13 @@ ${texts}
 window.__layout = async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
-  const W = ${W}, H = ${H}, MIN = ${MIN_FONT} * W, LH = ${LH}, BOX = ${box}, SAFE_TOP = ${(style.safe?.top ?? 0) * H}, SAFE_BOTTOM = ${(1 - (style.safe?.bottom ?? 0)) * H};
+  const W = ${W}, H = ${H}, MIN = ${MIN_FONT} * W, LH = ${LH}, OUTLINE = ${style.textStyle === 'outline'}, SAFE_TOP = ${(style.safe?.top ?? 0) * H}, SAFE_BOTTOM = ${(1 - (style.safe?.bottom ?? 0)) * H};
   const blocks = [...document.querySelectorAll('.t')].map((el, index) => {
     let px = Number(el.dataset.size) * W;
     const max = Number(el.dataset.lines);
     const lines = () => Math.round(el.getBoundingClientRect().height / (px * LH));
     // TikTok's outline is thin: about a tenth of the letter height, drawn behind the fill.
-    const fit = () => { el.style.fontSize = px + 'px'; if (!BOX) el.style.webkitTextStrokeWidth = Math.max(3, px * 0.1) + 'px'; };
+    const fit = () => { el.style.fontSize = px + 'px'; if (OUTLINE) el.style.webkitTextStrokeWidth = Math.max(3, px * 0.1) + 'px'; };
     fit();
     while ((lines() > max || el.scrollWidth > el.clientWidth + 1) && px > MIN) { px = Math.max(MIN, px * 0.95); fit(); }
     const h = el.getBoundingClientRect().height;

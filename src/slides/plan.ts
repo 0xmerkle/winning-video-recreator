@@ -1,4 +1,5 @@
 import type { Config, Product } from '../config.js';
+import type { SlideFormat, SourceSlideshow } from './source.js';
 import { clampBlock, type SlidePlan } from './schema.js';
 
 export const SLIDES_SYSTEM_PROMPT = `You plan organic TikTok photo slideshows (swipeable photo posts) for our product's own account. You get a topic, who we're talking to (the ICP), the product, and our real app screenshots. You write the slides: the words, where the words sit, and the photo behind each slide.
@@ -25,18 +26,33 @@ Backgrounds must look like ordinary photos real people took on their phones and 
 - Most slides: "pinterest-ref" with a Pinterest search that finds real posted photos (gym photo dumps, mirror pics, candid shots), plus the prompt. Use "generate" when no search would match.
 - No readable signs, logos or brand names, no screens with UI (use a screenshot slide to show the app). People are fine and make it real: from behind, mid-set, cropped, or in the background; no posed models.
 
-Text style: choose "outline" (white text, thin black outline) when the photos have calm areas for text, or "box" (black text on white rounded boxes) when the photos are busy or the slides carry more words. One style for the whole post.
+Text style: choose "plain" (smaller white text with a soft shadow, the most common look on top slideshows) for darker or calmer photos, "outline" (white text, thin black outline) when the photos have calm areas, or "box" (black text on white rounded boxes) when the photos are busy or the slides carry more words. One style for the whole post.
 - Use our real screenshots (by id) whenever a slide shows the app. Never ask for a generated phone screen.
 
 Also write the caption (in the same voice; it can mention the product lightly at the end) and hashtags, and complianceNotes that always include a reminder to add the platform's AI-generated content label (the photos are generated).`;
 
-export function buildSlidesPrompt(product: Product, input: { topic: string; note?: string; icp?: string; style?: string }, config: Config): string {
+/** The "copy this format" brief for a remake of a slideshow that's working. */
+export function formatBrief(source: SourceSlideshow, f: SlideFormat): string {
+    return [
+        `Copy the FORMAT of this slideshow, which is working (@${source.handle}: ${source.views.toLocaleString('en-US')} views, ${source.saves.toLocaleString('en-US')} saves). Its breakdown (JSON):`,
+        JSON.stringify(f, null, 2),
+        '',
+        'How to copy it:',
+        '- Same hook pattern, same number of slides (±1), the same job for each slide in the same order, the same amount of text per slide and the same text placement. Pick the text style closest to theirs.',
+        "- New words for our product and our ICP. Never reuse their sentences or their exact hook; keep the rhythm.",
+        '- Visuals: we can only make ordinary iPhone photos and show our real app screenshots. If the source uses a cartoon character, app icons or other graphics, keep its structure and use photos instead, and say so in complianceNotes.',
+        "- Never mention or show the source creator, their brand or the apps they feature.",
+    ].join('\n');
+}
+
+export function buildSlidesPrompt(product: Product, input: { topic: string; note?: string; icp?: string; style?: string; format?: string }, config: Config): string {
     // No CTA line: slideshows end on the story, not on "link in bio".
     const { screenRecordings: _r, screenshots, images: _i, cta: _c, ...productForPrompt } = product;
     return [
         `Topic: ${input.topic}`,
         ...(input.note ? [`Note from Michael: ${input.note}`] : []),
         ...(input.style?.trim() ? ['', `Michael's standing style notes (follow every one, in every slideshow):\n${input.style.trim()}`] : []),
+        ...(input.format ? ['', input.format] : []),
         '',
         `Who we're talking to (ICP):\n${input.icp?.trim() || product.audience || '(not given; write for a broad audience)'}`,
         '',
