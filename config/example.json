@@ -1,8 +1,15 @@
 {
   "name": "language-app-demo",
   "accounts": [
-    { "platform": "tiktok", "handle": "duolingo", "note": "App brand that wins organically with mascot skits" },
-    { "platform": "instagram", "handle": "duolingo" }
+    {
+      "platform": "tiktok",
+      "handle": "duolingo",
+      "note": "App brand that wins organically with mascot skits"
+    },
+    {
+      "platform": "instagram",
+      "handle": "duolingo"
+    }
   ],
   "scrape": {
     "videosPerAccount": 30,
@@ -26,10 +33,15 @@
     "audience": "Gen Z and millennials who started learning a language and keep quitting",
     "niche": "language learning apps",
     "images": [],
-    "links": ["https://example.com/fluentli"],
+    "links": [
+      "https://example.com/fluentli"
+    ],
     "brandVoice": "playful, self-aware, a little unhinged, internet-native",
     "cta": "Download Fluentli, link in bio",
-    "forbiddenClaims": ["fluent in X days", "guaranteed results"]
+    "forbiddenClaims": [
+      "fluent in X days",
+      "guaranteed results"
+    ]
   },
   "ranking": {
     "weights": {
@@ -48,16 +60,24 @@
   },
   "topN": 2,
   "analyzer": "auto",
-  "claude": { "model": "anthropic/claude-opus-5.5", "effort": "high" },
-  "recreate": { "writer": "auto", "maxShots": 8 },
+  "claude": {
+    "model": "anthropic/claude-opus-5.5",
+    "effort": "high"
+  },
+  "recreate": {
+    "writer": "auto",
+    "maxShots": 8
+  },
   "render": {
     "mode": "mock",
     "model": "wan-3.0",
-    "draftResolution": "480p",
-    "finalResolution": "1080p",
     "generateAudio": true,
     "presenterReference": true,
-    "concurrency": 2
+    "concurrency": 2,
+    "resolution": "720p"
   },
-  "budget": { "maxUsdPerRun": 15, "maxUsdPerVideo": 6 }
+  "budget": {
+    "maxUsdPerRun": 15,
+    "maxUsdPerVideo": 6
+  }
 }

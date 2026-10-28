@@ -35,7 +35,7 @@ ${b.beats.map((x) => `| ${t(x.startSeconds)}–${t(x.endSeconds)} | ${x.label} |
 ## Shots (${b.pacing.shotCount}, avg ${b.pacing.averageShotSeconds.toFixed(1)}s)
 | # | Time | Framing | Camera | Setting | Subject / action | On-screen text | Transition |
 |---|---|---|---|---|---|---|---|
-${b.shots.map((x) => `| ${x.index} | ${t(x.startSeconds)}–${t(x.endSeconds)} | ${x.framing} | ${x.cameraAngle}; ${x.cameraMovement} | ${x.setting} | ${x.subject}: ${x.action} | ${q(x.onScreenText)}${x.textStyle ? ` (${x.textStyle})` : ''} | ${x.transitionIn} |`).join('\n')}
+${b.shots.map((x) => `| ${x.index} | ${t(x.startSeconds)}–${t(x.endSeconds)} | ${x.framing} | ${x.cameraAngle}; ${x.cameraMovement}${x.lens ? `; ${x.lens}; held by ${x.cameraOperator}; ${x.cameraHeight}` : ''} | ${x.setting} | ${x.subject}: ${x.action} | ${q(x.onScreenText)}${x.textStyle ? ` (${x.textStyle})` : ''} | ${x.transitionIn} |`).join('\n')}
 
 **Pacing:** ${b.pacing.description}
 
@@ -47,7 +47,7 @@ ${b.shots.map((x) => `| ${x.index} | ${t(x.startSeconds)}–${t(x.endSeconds)} |
 ## Look
 - Style: ${b.visualLook.style}
 - Color and light: ${b.visualLook.colorAndLight}
-- Captions: ${b.visualLook.captionsStyle}
+- Captions: ${b.visualLook.captionsStyle}${b.visualLook.realism ? `\n- Real-footage cues: ${b.visualLook.realism}` : ''}
 - Presenter: ${b.presenter.present ? b.presenter.archetype : 'none'}
 
 ## Product and CTA

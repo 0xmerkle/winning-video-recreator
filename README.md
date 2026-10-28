@@ -3,7 +3,7 @@
 Find short-form videos that are already working on organic TikTok and Instagram Reels for products like yours (TikTok Shop products, mobile apps). Work out why they work, then recreate the format for your own product with Higgsfield.
 
 ```
-accounts you pick ─► scrape (Apify) ─► rank ─► download top N ─► analyze ─► recreate script + shot list ─► render (Higgsfield) ─► final.mp4
+accounts you pick ─► scrape (Apify) ─► rank ─► download top N ─► analyze ─► recreate script + shot list ─► storyboard + render (Sume: Wan 3.0 or Seedance 2.5) ─► final.mp4
                                                                   (Claude / TwelveLabs)   (Claude)            (ffmpeg stitch + text)
 ```
 
@@ -30,7 +30,8 @@ npm run wvr -- status        # shows which keys are set (never their values)
 | `APIFY_TOKEN` | scraping TikTok / IG | use `--fixtures` |
 | `OPENROUTER_API_KEY` | Claude via OpenRouter: `claude-frames` analyzer, script writer | stub analyzer / stub writer |
 | `TWELVELABS_API_KEY` | `twelvelabs` analyzer, `npm run tl` | — |
-| `HF_API_KEY` (`<key id>:<key secret>`) | `render.mode` draft/final | `render.mode=mock` |
+| `SUME_API_KEY` | `render.provider: sume` (the default), `render.mode: live` | `render.mode=mock` |
+| `HF_API_KEY` (`<key id>:<key secret>`) | `render.provider: higgsfield`, `render.mode: live` | `render.mode=mock` |
 
 Secrets are loaded only from `.env.local` (gitignored) or the environment.
 
@@ -55,7 +56,7 @@ npm run wvr -- rank      [-r <runId>]                # each stage defaults to th
 npm run wvr -- download  [-r <runId>]
 npm run wvr -- analyze   [-r <runId>] [--analyzer claude-frames|twelvelabs|stub] [--only tiktok:123]
 npm run wvr -- recreate  [-r <runId>] [--writer claude|stub]
-npm run wvr -- render    [-r <runId>] [--mode mock|draft|final]
+npm run wvr -- render    [-r <runId>] [--mode mock|live] [--model wan-3.0|seedance-2.5] [--resolution 480p|720p|1080p]
 npm run wvr -- all -r <runId> --from analyze         # resume a run from a stage
 npm run wvr -- summary   [-r <runId>]
 npm run wvr -- watch -w config/watchlist.example.json   # every config in a watchlist, one total cap
@@ -64,7 +65,7 @@ npm run tl -- ask --file <video.mp4> --prompt "What is said in the first 3 secon
 npm run check                                        # typecheck + tests
 ```
 
-Typical render loop: run `all` in `mock` mode, read the scripts, then `render --mode draft` (480p, cheap), review, then `render --mode final`. Shots whose request didn't change are reused, not regenerated.
+Render loop: run `render --mode mock` to read the exact keyframe and shot prompts and the cost estimate, then `render --mode live`. To try another model, add `--model seedance-2.5`: each model/resolution renders into its own `render/<model>-<resolution>/` folder, the storyboard (set still, keyframes, cast stills) is shared, and `final.mp4` is the latest render. Shots whose request didn't change are reused, not regenerated.
 
 ## Config
 
@@ -76,12 +77,12 @@ See `config/example.json` (a mobile app) and `config/example-tiktok-shop.json` (
 - `ranking.weights`: views, likes, comments, shares, likeCommentRatio, shareCommentRatio, engagementRate, outlier. Also `normalizeWithin` (all | platform | account), `minViews`, `maxAgeDays`, duration limits, `minOutlier` (only select videos at least this many times the account's median views) and `skipRecreated` (default true: skip videos already recreated for this product).
 - `topN`: how many top videos to recreate.
 - `analyzer`: auto | claude-frames | twelvelabs | stub. `auto` picks TwelveLabs when its key is set, because Pegasus hears the audio.
-- `render`: `mode` mock | draft | final, `model` wan-3.0 (default) | seedance-2.5 | kling-3.0-std, draft/final resolution, native audio, presenter reference, concurrency, timeouts.
+- `render`: `mode` mock | live, `provider` sume (default) | higgsfield, `model` wan-3.0 (default) | seedance-2.5 | kling-3.0-std (Higgsfield only), `resolution` 480p | 720p (default) | 1080p, `storyboard` (default true, Sume only), `keyframeModel` (default nano-banana-2.1), native audio, presenter reference, concurrency, timeouts.
 - `budget`: `maxUsdPerRun`, `maxUsdPerVideo` (Higgsfield), the fallback per-second price table, and the image price.
 
 ## Tracking accounts over time
 
-`state/recreated.json` (gitignored, outside `runs/`) records every video that got a real draft or final render, per product. Later runs skip those videos at selection, so a weekly run only pays for new winners. Set `ranking.minOutlier` (3 is a good start) so a quiet week selects nothing instead of recreating ordinary videos. Mock renders are never recorded.
+`state/recreated.json` (gitignored, outside `runs/`) records every video that got a live render, per product. Later runs skip those videos at selection, so a weekly run only pays for new winners. Set `ranking.minOutlier` (3 is a good start) so a quiet week selects nothing instead of recreating ordinary videos. Mock renders are never recorded.
 
 A watchlist runs several configs (each one: tracked accounts plus the product to recreate for) under one total cap:
 
@@ -114,10 +115,12 @@ These are enforced in prompts and, where possible, in code:
 | Claude Opus 5.5 analysis | ~36 frames + transcript, about $0.10–0.30 per video |
 | Claude script | about $0.05–0.15 per video |
 | TwelveLabs Pegasus | per video-minute; logged as a rough estimate |
-| Higgsfield Wan 3.0 (default) | API price (from `/estimate`, 2026-10-21): $0.05/s at 480p, $0.10/s at 720p, $0.20/s at 1080p. 2 s minimum per shot, so a 33 s video is about $1.65 as a 480p draft, $3.30 at 720p, $6.60 at 1080p |
-| Higgsfield Seedance 2.5 | ~$0.144/s at 720p list sale price, roughly half that at 480p. An 8-shot, 20 s video is billed for at least 4 s per shot, so ~32 s ≈ $2.20 as a 480p draft, ~$4.60 at 720p, more at 1080p |
+| Wan 3.0 on Sume (default) | $0.05 / $0.10 / $0.20 per second at 480p / 720p / 1080p, 2 s minimum per shot. A 33 s video at 720p ≈ $3.30 |
+| Seedance 2.5 on Sume | $0.1028 / $0.2312 / $0.5686 per second, 4 s minimum per shot. A 33 s video at 720p ≈ $8 |
+| Storyboard stills | set still + one keyframe per shot (Nano Banana 2.1, $0.034 each) + cast stills (Seedream 5.0 Lite, $0.034 each): about $0.35 for a 7-shot video, shared across models |
+| On Higgsfield instead | Wan the same price; Seedance 2.5 about twice Sume's |
 
-Every run writes `costs.json`. Higgsfield entries use the `/estimate` endpoint when available, otherwise the config table. Spend is capped by `budget.maxUsdPerRun` and `budget.maxUsdPerVideo`, and Apify runs by `scrape.maxChargeUsdPerRun`.
+Every run writes `costs.json`. Prices come from the config table (`budget.usdPerSecond`, Sume's list prices); on Higgsfield the `/estimate` endpoint wins when it answers. Spend is capped by `budget.maxUsdPerRun` and `budget.maxUsdPerVideo`, and Apify runs by `scrape.maxChargeUsdPerRun`.
 
 ## Using it from Claude Code
 

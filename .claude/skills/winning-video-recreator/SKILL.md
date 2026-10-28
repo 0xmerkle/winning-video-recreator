@@ -1,15 +1,15 @@
 ---
 name: winning-video-recreator
-description: Find the short-form videos that are outperforming on a brand's or creator's TikTok and Instagram Reels, break down why they work, and recreate the format for a product with new AI presenters (Apify scrape, TwelveLabs analysis, Claude script, Wan 3.0 render via Higgsfield). Use when someone wants to know what's working on organic social for a product like theirs, analyze a winning TikTok or Reel, remake a viral format for their product, or re-render or tweak an earlier run. Also use when they hand over a TikTok Shop store, a brand handle, or a product listing and ask for videos like the ones that are winning.
+description: Find the short-form videos that are outperforming on a brand's or creator's TikTok and Instagram Reels, break down why they work, and recreate the format for a product with new AI presenters (Apify scrape, TwelveLabs analysis, Claude script, Wan 3.0 or Seedance 2.5 render via Sume). Use when someone wants to know what's working on organic social for a product like theirs, analyze a winning TikTok or Reel, remake a viral format for their product, or re-render or tweak an earlier run. Also use when they hand over a TikTok Shop store, a brand handle, or a product listing and ask for videos like the ones that are winning.
 ---
 
 # Winning video recreator
 
 Input: a few accounts that keep winning with a format, plus the product to promote.
-Output per top video: a breakdown of why it works, a new script and shot list, and a rendered 9:16 draft with new AI presenters.
+Output per top video: a breakdown of why it works, a new script and shot list, and a rendered 9:16 video with new AI presenters.
 
 ```
-Apify scrape → rank outliers → download → TwelveLabs breakdown → Claude script → Wan 3.0 shots → stitched final.mp4
+Apify scrape → rank outliers → download → TwelveLabs breakdown → Claude script → storyboard (set still, a keyframe per shot) → Wan 3.0 or Seedance 2.5 animates each keyframe (Sume) → stitched final.mp4
 ```
 
 Work from the project root (`winning-video-recreator/`). `SPEC.md` is the source of truth, `CLAUDE.md` has the rules, `README.md` has every command and config field.
@@ -29,7 +29,7 @@ Work from the project root (`winning-video-recreator/`). `SPEC.md` is the source
 npm run wvr -- status
 ```
 
-All four should say `set`: `APIFY_TOKEN`, `OPENROUTER_API_KEY` (Claude via OpenRouter), `TWELVELABS_API_KEY`, `HF_API_KEY` (`<key id>:<key secret>` joined by a colon; the key id alone returns 401).
+These should say `set`: `APIFY_TOKEN`, `OPENROUTER_API_KEY` (Claude via OpenRouter), `TWELVELABS_API_KEY`, and `SUME_API_KEY` for the default render provider. `HF_API_KEY` (`<key id>:<key secret>`) is only needed with `render.provider: higgsfield`.
 
 ## 2. Pin down the accounts
 
@@ -56,8 +56,8 @@ Copy `config/bloom-tiktok-shop.json` (a worked example) to `config/<name>.json` 
 | `ranking.minOutlier` | `3`, so only videos at 3x or more of the account's median get picked. Without it, once the real winners are done, the next pick can be an ordinary video (Bloom's would have been 0.8x) |
 | `topN` | 1–3 videos to recreate |
 | `analyzer` | `twelvelabs` (it hears the audio; Claude-on-frames can't) |
-| `render` | `{ "mode": "draft", "model": "wan-3.0" }` |
-| `budget.maxUsdPerVideo` | about video length × $0.05 + $0.25 for a draft (a 33 s video ≈ $1.90) |
+| `render` | `{ "mode": "live", "provider": "sume", "model": "wan-3.0", "resolution": "720p", "storyboard": true }`. Switch with `"model": "seedance-2.5"` (about 2.3x Wan's price) or `--model` on the command line. No draft phase |
+| `budget.maxUsdPerVideo` | video length × the model's per-second price at your resolution + $0.40 for stills (a 33 s video: Wan 720p ≈ $3.70, Seedance 720p ≈ $8.30) |
 | `budget.maxUsdPerRun` | `maxUsdPerVideo` × `topN` |
 
 ```bash
@@ -68,7 +68,7 @@ npm run wvr -- rank                               # reuses the run's config
 
 Read the ranking before going further. Check the accounts returned recent videos (step 2), then tell the user what got selected and why, with numbers: views, and the outlier score (views ÷ the account's median). For example: "#1 did 1.6M views, 23x what @bloomsupps usually gets."
 
-## 5. Analyze, write and render the drafts
+## 5. Analyze, write, storyboard and render
 
 ```bash
 npm run wvr -- all -r <runId> --from download
@@ -87,13 +87,14 @@ For each video in `runs/<runId>/videos/<id>/`:
 2. **Text overlays** should be short literal text ("PUBLIC BEEF"), never directions. The stitcher skips caption directions and anything over 120 characters, but check anyway.
 3. **Long shots** (over ~15 s) can show the reference images as a strip of faces along the bottom. If it happens, split that shot in `shotlist.json` into shorter ones.
 4. **Script** (`script.md`): same structure as the original, new words, only allowed claims, the CTA present.
-5. **Presenters** look the same from shot to shot and don't resemble the original creators.
+5. **People** look the same from shot to shot, don't resemble the original creators, and don't look AI: no lineup facing the lens, no frozen grins, no slow floaty camera. If they do, check the shot prompts (`render/<mode>/manifest.json`) for emotion words or "smooth/slow" camera words and edit `shotlist.json`.
 
 ## 7. Iterate
 
 - **Text-only fixes are free.** Edit `onScreenText` in `shotlist.json`, then `npm run wvr -- render -r <runId> --only <id>`. Unchanged shots reuse their paid clips.
 - **Prompt or duration changes cost money.** Each changed shot is generated again. Say the cost first.
-- **Final quality only when asked.** `--mode final` generates every shot again at 1080p (it doesn't upscale), so the takes will differ from the draft. Quote the estimate and get approval if it needs a higher cap.
+- **Switching models:** `npm run wvr -- render -r <runId> --model seedance-2.5`. It reuses the storyboard (no new stills), renders into its own folder and keeps the other model's version. Quote the cost first.
+- **Bad keyframe:** look at `render/keyframes/shot-NN.png`. If the composition, a face or the product is wrong, fix `firstFrame` in `shotlist.json` and render again; only that keyframe and its shot are regenerated.
 - **One video at a time:** add `--only <videoId>` to analyze, recreate or render.
 
 ## Tracking accounts over time
@@ -116,10 +117,11 @@ npm run wvr -- watch -w config/<watchlist>.json
 | Scrape (Apify) | ~$0.12 per TikTok account, ~$0.07 per Instagram account (30 videos each) |
 | Breakdown (TwelveLabs) | ~$0.05 per video |
 | Script (Claude Opus 5.5 via OpenRouter) | ~$0.15 per video |
-| Shots (Wan 3.0 via Higgsfield) | $0.05/s at 480p, $0.10/s at 720p, $0.20/s at 1080p; 2 s minimum per shot |
-| Presenter still | ~$0.10 per video, reused across renders |
+| Shots on Sume | Wan 3.0: $0.05/s at 480p, $0.10/s at 720p, $0.20/s at 1080p, 2 s minimum. Seedance 2.5: $0.10 / $0.23 / $0.57 per second, 4 s minimum |
+| Storyboard | set still + one keyframe per shot, $0.034 each (Nano Banana 2.1) |
+| Cast stills | ~$0.03–0.04 per person on Sume, reused across renders |
 
-A 33-second draft costs about $2 all-in, and the same video at 1080p about $7. Every run writes `costs.json`, and `summary.md` shows the totals.
+A 33-second video at 720p costs about $3.70 all-in with Wan and about $8.30 with Seedance. Every run writes `costs.json`, and `summary.md` shows the totals.
 
 ## Report back
 
@@ -129,12 +131,13 @@ Keep it short:
 2. **Why it works:** the hook and the reusable pattern, from `breakdown.md`.
 3. **The recreation:** the path to each `final.mp4`, plus anything you noticed in review.
 4. **Spend:** per service and the total, against the caps.
-5. **Next step:** usually "review the drafts". A final render only if they want it.
+5. **Next step:** usually "review the video", or try the other model on the same storyboard.
 
 ## When something goes wrong
 
 | Symptom | Cause and fix |
 |---|---|
+| Sume 401 / 402 | `SUME_API_KEY` missing or wrong / balance too low. Top up in the Sume dashboard |
 | Higgsfield 401 | `HF_API_KEY` is missing the `:<secret>` part |
 | Ranking selects nothing, or only ancient videos | Wrong handle. Verify it (step 2) and scrape again |
 | A stage used the wrong product or `topN` | An old run whose config was overwritten. Re-run the stage with `-c config/<name>.json` |

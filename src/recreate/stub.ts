@@ -45,13 +45,20 @@ export function stubShotList(breakdown: Breakdown, product: Product, maxShots: n
             transition: first.transitionIn,
             usesProductImage,
             usesPresenter: !usesProductImage,
+            firstFrame: '',
+            lastFrame: '',
+            inFrame: [],
+            speaker: '',
+            talksToCamera: !usesProductImage,
         };
     });
     return {
         title: `${product.name} x ${breakdown.format}`,
         concept: `Template recreation (stub writer) of a ${breakdown.durationSeconds.toFixed(0)}s ${breakdown.format} format for ${product.name}.`,
         hook: { spokenLine: shots[0]?.voiceoverLine ?? '', onScreenText: shots[0]?.onScreenText ?? '', pattern: breakdown.hook.pattern },
-        presenter: { description: presenter, voice: 'upbeat, conversational, fast' },
+        presenter: { description: presenter, voice: 'conversational, quick' },
+        cast: [],
+        set: '',
         textStyle: breakdown.shots.find((s) => s.textStyle)?.textStyle || 'white bold sans-serif with black outline, upper third',
         script: shots.map((s) => s.voiceoverLine).filter(Boolean).join(' '),
         shots,

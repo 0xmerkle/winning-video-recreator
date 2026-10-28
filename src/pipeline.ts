@@ -71,7 +71,7 @@ ${rows.join('\n')}
 Full ranking: [rank/ranked.md](rank/ranked.md)
 
 ## Spend (USD, estimates where marked)
-Apify ${by('apify')} · OpenRouter (Claude) ${by('openrouter')} · TwelveLabs ${by('twelvelabs')} · Higgsfield ${by('higgsfield')} · **total ${sumCosts(costs).toFixed(2)}**
+Apify ${by('apify')} · OpenRouter (Claude) ${by('openrouter')} · TwelveLabs ${by('twelvelabs')} · Sume ${by('sume')} · Higgsfield ${by('higgsfield')} · **total ${sumCosts(costs).toFixed(2)}**
 
 Before posting: review each script, add the platform's AI-generated content label, and post manually. Nothing is posted automatically.
 `;

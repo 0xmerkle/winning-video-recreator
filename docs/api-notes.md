@@ -73,6 +73,17 @@ All of these would feed the original creator's footage (and with Kling, possibly
 
 **Voiceover**: Seedance 2.x and Kling 3.0 generate native audio. We put the line in the prompt as dialogue (`The presenter says to camera, <voice>: "..."`), so each clip comes back with speech and lip movement. There's no Higgsfield TTS endpoint in the catalog. Separate TTS (e.g. ElevenLabs) would need a `VoiceoverProvider` seam plus audio muxing in `stitch.ts`.
 
+## Sume (default render provider)
+
+Sources (checked 2026-10-28): https://www.sume.com/llms.txt, /docs/quickstart, /docs/authentication, /docs/jobs, /docs/video, /docs/models, /docs/uploads, /docs/billing, /pricing, /compare/seedance-2-5-price, /compare/wan-3-0-price.
+
+- **Base** `https://api.sume.com`, **auth** `Authorization: Bearer ${SUME_API_KEY}` (keys from Dashboard → API keys; a per-key spend limit can be set there).
+- **Submit** `POST /v1/video-router/generate` with `model` (`wan-3.0`, `seedance-2.5`, ...), `prompt`, `duration`, `resolution`, `aspect_ratio`, `reference_image_urls` (1–10), `image_url`/`end_image_url`, `generate_audio`, plus an `Idempotency-Key` header. Images: `POST /v1/image-router/generate` (`model`, `prompt`, `aspect_ratio`). Both answer 202 with `data.job.id`, `status_url`, `result_url`.
+- **Poll** `status_url` until `terminal`; `sume_status` is queued / processing / completed / failed / canceled; wait `next_poll_after_seconds`. **Result** `result_url` → `result.artifacts[0].url`. A failed job's result answers 409 `job_failed` with the reason. Failed and canceled jobs are refunded. Don't resubmit a slow job: check it again by id.
+- **Uploads** `POST /v1/files/generate-upload-url { content_type, size_bytes, filename }` → PUT the bytes to `upload_url` with exactly `upload_headers` (no API key) → use `public_url`.
+- **Errors**: `{ error: { code, message, retryable, retry_after_seconds } }`. 402 insufficient_funds, 429 queue_full / rate_limited (retried), 403 api_key_spend_limit_exceeded.
+- **Prices** (provider list price, 0% markup; no estimate endpoint, so they live in `budget.usdPerSecond`): Wan 3.0 $0.05 / $0.10 / $0.20 per second at 480p / 720p / 1080p (the same as Higgsfield's API); Seedance 2.5 $0.1028 / $0.2312 / $0.5686 (about half Higgsfield's API list). Seedream 5.0 Lite stills $0.0339. `GET /v1/video-router/models/{id}` returns live capabilities and pricing.
+
 ## TwelveLabs
 
 Sources: https://docs.twelvelabs.io/v1.3/llms.txt, `/docs/get-started/migration-guides/pegasus-1-5-to-1-6.md`, `/docs/guides/analyze-videos-and-images/structured-responses.md`, `/sdk-reference/python/upload-files/direct-uploads.md`; SDK `twelvelabs-js` 1.3.6 types.

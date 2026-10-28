@@ -30,7 +30,9 @@ Options:
   -r, --run <id>        Existing run id under runs/ (default: latest for stage commands)
       --new             Force a new run for a stage command
       --from <stage>    With "all": resume from this stage on --run/latest
-      --mode <m>        Override render.mode: mock | draft | final
+      --mode <m>        Override render.mode: mock | live
+      --model <m>       Override render.model: wan-3.0 | seedance-2.5 (each renders into its own folder)
+      --resolution <r>  Override render.resolution: 480p | 720p | 1080p
       --analyzer <a>    Override analyzer: auto | claude-frames | twelvelabs | stub
       --writer <w>      Override recreate.writer: auto | claude | stub
       --top <n>         Override topN
@@ -50,6 +52,8 @@ async function main(): Promise<void> {
             new: { type: 'boolean', default: false },
             from: { type: 'string' },
             mode: { type: 'string' },
+            model: { type: 'string' },
+            resolution: { type: 'string' },
             analyzer: { type: 'string' },
             writer: { type: 'string' },
             top: { type: 'string' },
@@ -67,7 +71,8 @@ async function main(): Promise<void> {
 
     if (command === 'status') {
         const keys = ['APIFY_TOKEN', 'OPENROUTER_API_KEY', 'TWELVELABS_API_KEY'].map((k) => `${k}: ${hasSecret(k) ? 'set' : 'missing'}`);
-        keys.push(`HF_API_KEY: ${hasHiggsfieldKey() ? 'set' : 'missing'}`);
+        keys.push(`SUME_API_KEY: ${hasSecret('SUME_API_KEY') ? 'set' : 'missing'} (render.provider sume, the default)`);
+        keys.push(`HF_API_KEY: ${hasHiggsfieldKey() ? 'set' : 'missing'} (render.provider higgsfield)`);
         console.log(keys.join('\n'));
         const latest = await latestRunId();
         console.log(`latest run: ${latest ?? '(none)'}`);
@@ -145,6 +150,8 @@ async function resolveConfigPath(command: string, v: Record<string, unknown>): P
 function applyOverrides(config: Config, v: Record<string, unknown>): Config {
     const next = structuredClone(config);
     if (v.mode) next.render.mode = parseConfig({ ...next, render: { ...next.render, mode: v.mode } }).render.mode;
+    if (v.model) next.render.model = parseConfig({ ...next, render: { ...next.render, model: v.model } }).render.model;
+    if (v.resolution) next.render.resolution = parseConfig({ ...next, render: { ...next.render, resolution: v.resolution } }).render.resolution;
     if (v.analyzer) next.analyzer = parseConfig({ ...next, analyzer: v.analyzer }).analyzer;
     if (v.writer) next.recreate.writer = parseConfig({ ...next, recreate: { ...next.recreate, writer: v.writer } }).recreate.writer;
     if (v.top) next.topN = Number(v.top);

@@ -8,6 +8,8 @@ Rules:
 - Keep fields atomic: put values in value fields and the reasoning in whyItWorks / whyItStopsTheScroll.
 - Describe people generically by role and vibe (e.g. "relatable young woman, casual hoodie, talks to camera"). Do not name, identify or describe distinguishing facial features of the creator; the recreation will use a different, AI-generated presenter.
 - Timestamps are in seconds from the start of the video.
+- For every shot, record how it was physically filmed (lens, who holds the phone, camera height, how fast and steady it moves) and where people look. A recreation that gets these wrong looks fake even when everything else matches.
+- Report the acting at its real size. Real UGC is mostly natural: people talk to each other, half-smile, glance at the phone. Do not describe it as more dramatic than it is.
 - whyItWorks should be specific to this video and grounded in its metrics (the outlier score and ratios show what the audience responded to).`;
 
 export function buildAnalysisContext(ranked: RankedVideo, transcript: string | null, durationSeconds: number | null): string {

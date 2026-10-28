@@ -111,9 +111,9 @@ describe('draft render against a fake Higgsfield', () => {
             name: 'hf-fake',
             accounts: [{ platform: 'tiktok', handle: 'acct' }],
             product: { name: 'Fluentli', description: 'language app', keyBenefits: ['5 minute sessions', 'speak out loud'], cta: 'Link in bio', images: [productImage] },
-            render: { mode: 'draft', model: 'seedance-2.5', pollIntervalMs: 1000, concurrency: 2 },
-            // 4s minimum per Seedance shot at the 480p table rate (0.07/s) = 0.28 per shot. Allow presenter image + 3 shots.
-            budget: { maxUsdPerRun: 1.0, maxUsdPerVideo: 1.0, usdPerImage: 0.1 },
+            render: { mode: 'live', provider: 'higgsfield', model: 'seedance-2.5', resolution: '480p', pollIntervalMs: 1000, concurrency: 2 },
+            // 4s minimum per Seedance shot at Higgsfield's 480p rate ($0.2056/s) = $0.82 per shot. Allow presenter image + 3 shots.
+            budget: { maxUsdPerRun: 2.7, maxUsdPerVideo: 2.7, usdPerImage: 0.1 },
         });
         const root = await mkdtemp(join(tmpdir(), 'wvr-runs-'));
         const ctx = await createRun(config, { root, log: process.env.DEBUG_TEST ? (await import("../src/lib/log.js")).consoleLogger : silentLogger });
@@ -154,7 +154,7 @@ describe('draft render against a fake Higgsfield', () => {
         expect(statuses.filter((s) => s === 'completed').length).toBe(3);
         expect(statuses.filter((s) => s === 'skipped-budget').length).toBe(shotList.shots.length - 3);
         const spent = (await readCosts(ctx)).filter((c) => c.service === 'higgsfield').reduce((t, c) => t + c.usd, 0);
-        expect(spent).toBeLessThanOrEqual(1.0);
+        expect(spent).toBeLessThanOrEqual(2.7);
 
         // Re-render with an unchanged shot list: the uploaded product image is reused, so every request body
         // matches and no shot is generated (or paid for) again.

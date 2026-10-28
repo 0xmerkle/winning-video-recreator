@@ -65,7 +65,7 @@ export interface RankedVideo {
 
 export interface CostEntry {
     at: string;
-    service: 'apify' | 'openrouter' | 'twelvelabs' | 'higgsfield';
+    service: 'apify' | 'openrouter' | 'twelvelabs' | 'higgsfield' | 'sume';
     item: string;
     usd: number;
     estimated: boolean;

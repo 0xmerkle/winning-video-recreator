@@ -18,6 +18,8 @@ export interface StitchOptions {
     textStyle: string;
     burnText: boolean;
     workDir: string;
+    /** Text on the final timeline, instead of one overlay per clip (single-take renders hold many shots in one clip). */
+    textTimeline?: { text: string; start: number; end: number }[];
 }
 
 /** Normalizes one clip to WxH@fps, H.264 + AAC stereo 48k, exactly `seconds` long (adds silence if it has no audio). */
@@ -77,15 +79,28 @@ export async function stitch(clips: StitchClip[], output: string, opts: StitchOp
 
     const overlays: { png: string; start: number; end: number }[] = [];
     if (opts.burnText) {
-        let t = 0;
-        for (const [i, clip] of clips.entries()) {
-            const text = overlayText(clip.onScreenText);
-            if (text) {
-                const png = join(opts.workDir, `text-${String(i + 1).padStart(2, '0')}.png`);
-                await renderTextOverlay(png, text, { width: opts.width, height: opts.height, textStyle: opts.textStyle });
-                overlays.push({ png, start: t, end: t + clip.seconds });
+        let windows: { text: string; start: number; end: number }[] = opts.textTimeline ?? [];
+        if (!opts.textTimeline) {
+            let t = 0;
+            for (const clip of clips) {
+                windows.push({ text: clip.onScreenText, start: t, end: t + clip.seconds });
+                t += clip.seconds;
             }
-            t += clip.seconds;
+        }
+        // One overlay per run of identical text, so a caption that stays up doesn't flicker at every shot boundary.
+        windows = windows
+            .map((w) => ({ ...w, text: overlayText(w.text) }))
+            .filter((w) => w.text)
+            .reduce<typeof windows>((acc, w) => {
+                const last = acc.at(-1);
+                if (last && last.text === w.text && Math.abs(last.end - w.start) < 0.05) last.end = w.end;
+                else acc.push({ ...w });
+                return acc;
+            }, []);
+        for (const [i, w] of windows.entries()) {
+            const png = join(opts.workDir, `text-${String(i + 1).padStart(2, '0')}.png`);
+            await renderTextOverlay(png, w.text, { width: opts.width, height: opts.height, textStyle: opts.textStyle });
+            overlays.push({ png, start: w.start, end: w.end });
         }
     }
     if (overlays.length === 0) {

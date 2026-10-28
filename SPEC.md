@@ -53,7 +53,7 @@ Output schema:
 - Presenters are new AI characters, never a likeness of the original creator.
 - Original footage and audio are not reused in the output.
 - Render pipeline:
-  1. Generate each shot with Higgsfield (cheap drafts first, then final).
+  1. Storyboard each shot (a composed first frame from the set, the cast and the real product photo), then animate it with the chosen video model on Sume (Wan 3.0 or Seedance 2.5, switchable). One render, no draft-then-final phase (decided 2026-10-28).
   2. Stitch with ffmpeg.
   3. Add on-screen text.
 - Generated videos should carry platform AI-content labels when posted.
