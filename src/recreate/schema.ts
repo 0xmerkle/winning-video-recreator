@@ -32,7 +32,7 @@ export const PlannedShotSchema = z.object({
 export const CastMemberSchema = z.object({
     name: z.string().describe('Short first name used in firstFrame, visualPrompt, inFrame and speaker'),
     tag: z.string().describe('3-6 word visual tag the video model can match on screen, e.g. "woman in gray sweatshirt and glasses". Names mean nothing to a video model; this replaces the name in motion prompts.'),
-    look: z.string().describe('Concrete, ordinary appearance for consistent generation: age, build, skin, hair, everyday clothes. Not a model; a real person. Must not resemble the original creator.'),
+    look: z.string().describe('Concrete, ordinary appearance for consistent generation, starting with woman or man: age, build, skin, hair, everyday clothes. Not a model; a real person. Must not resemble the original creator.'),
     demeanor: z.string().describe('How they carry themselves, in understated terms (e.g. "dry, speaks quietly, smiles with her mouth closed"). No "dramatic", "bubbly", "giggly".'),
 });
 

@@ -26,6 +26,8 @@ Storyboard: every shot is made as a still first (firstFrame), then animated (vis
 16. firstFrame is one frozen moment, composed exactly: where the phone is, who is where in frame, hands, gaze, table, product placement. Cut on action: open each shot a beat into a movement, not with people waiting.
 17. visualPrompt is only what changes from that frame, as timed beats that add up to the shot's duration, with modest motion: one camera move and 1-3 actions. Video models break down when asked for many actions in a few seconds.
 18. Continuity: when the camera keeps moving across a cut (a pan to the next player), the next shot's firstFrame continues from where the previous shot ended.
+20. If one of the people films (a player holding the phone), give her the tag "friend filming". She is never in inFrame; only her hand reaches into shots, and her lines come from behind the phone.
+21. Do not end visualPrompt or firstFrame with style notes (lens, light, "raw phone footage"): the look is stated once for the whole video.
 19. Camera moves stay inside the one room. When a shot pans or swings to someone else, write lastFrame: where the move lands. Video models invent a new room halfway through a pan unless the end is pinned. Prefer a cut to a pan longer than about 90 degrees.`;
 
 export function buildRecreatePrompt(breakdown: Breakdown, product: Product, maxShots: number): string {

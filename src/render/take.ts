@@ -104,7 +104,11 @@ function brief(s: string, max: number): string {
 /** A shot's action for the timeline: its timed beats only. Writers often open with a style preamble that the take prompt already states once. */
 function actionOnly(visualPrompt: string): string {
     const at = visualPrompt.search(BEAT);
-    return trimDot(at > 0 ? visualPrompt.slice(at) : visualPrompt);
+    const body = trimDot(at > 0 ? visualPrompt.slice(at) : visualPrompt);
+    // ...and often close with a style tail ("Ultra-wide distortion, natural light, raw phone footage").
+    const sentences = body.split(/(?<=\.)\s+/);
+    while (sentences.length > 1 && /\b(footage|distortion|grading|ugc)\b/i.test(sentences.at(-1) ?? '') && !BEAT.test(sentences.at(-1) ?? '')) sentences.pop();
+    return trimDot(sentences.join(' '));
 }
 
 /** Shifts a shot's relative beats ("0-1.5s:") onto the take's timeline and scales them to the shot's window. */
@@ -117,7 +121,7 @@ export function shiftBeats(text: string, start: number, k: number): string {
  * the timeline with every line of dialogue in order, then the sound and the style. Names are swapped for
  * visual tags because the model can only match what it sees.
  */
-export function buildTakePrompt(seg: TakeSegment, list: ShotList, opts: { withDialogue: boolean; continuation: boolean }): string {
+export function buildTakePrompt(seg: TakeSegment, list: ShotList, opts: { withDialogue: boolean; continuation: boolean; product?: { name: string; description: string } }): string {
     const cast = list.cast ?? [];
     const inTake = new Set(seg.shots.flatMap((s) => s.shot.inFrame ?? []));
     const people = cast.filter((c) => inTake.has(c.name));
@@ -134,6 +138,10 @@ export function buildTakePrompt(seg: TakeSegment, list: ShotList, opts: { withDi
     if (opts.continuation) lines.push('It continues straight on from the first frame: same room, same people, same light.');
     if (people.length) {
         lines.push(`People (match the reference photos): ${people.map((c) => `the ${c.tag || c.name}, ${brief(c.demeanor, 110).toLowerCase()}`).join('; ')}.`);
+    }
+    // In one long take the product photo is one reference among several and gets lost unless the prompt places it.
+    if (opts.product && seg.shots.some((s) => s.shot.usesProductImage)) {
+        lines.push(`Product: a ${opts.product.name} can exactly like the product reference photo (${brief(opts.product.description.split(/(?<=\.)\s/).slice(-1)[0] ?? opts.product.description, 160).toLowerCase()}) stands on the table near the players, label toward the camera, and stays visible in most of the video; someone picks it up and drinks from it once.`);
     }
     lines.push('Timeline:');
     for (const ts of seg.shots) {
@@ -170,19 +178,52 @@ export const takeLimits = (model: string) => ({ max: MAX_TAKE[model] ?? 15, min:
  * the take, the product photo); later segments start from the previous segment's last frame instead, because
  * Seedance refuses image_url together with references and the frame already holds the people.
  */
-export function buildTakeRequest(seg: TakeSegment, list: ShotList, config: Config, refs: { setUrl: string | null; castImageUrls: Record<string, string>; productImageUrls: string[] }, startFrameUrl: string | null): ShotRequest {
+export function buildTakeRequest(
+    seg: TakeSegment,
+    list: ShotList,
+    config: Config,
+    refs: { setUrl: string | null; castImageUrls: Record<string, string>; productImageUrls: string[]; openingFrameUrl?: string | null },
+    startFrameUrl: string | null,
+): ShotRequest {
     const r = config.render;
     if (r.provider !== 'sume') throw new Error('Single-take rendering is implemented for render.provider sume; use render.strategy "shots" on Higgsfield.');
     const withDialogue = r.generateAudio && r.voiceover === 'model-audio';
-    const prompt = buildTakePrompt(seg, list, { withDialogue, continuation: Boolean(startFrameUrl) });
+    const prompt = buildTakePrompt(seg, list, { withDialogue, continuation: Boolean(startFrameUrl), product: { name: config.product.name, description: config.product.description } });
     const body: Record<string, unknown> = { model: r.model, prompt, duration: seg.duration, resolution: r.resolution, aspect_ratio: r.aspectRatio, generate_audio: r.generateAudio };
     if (startFrameUrl) {
         body.image_url = startFrameUrl;
+    } else if (refs.openingFrameUrl) {
+        // A composed opening frame holds the room, the first people and the real product in place. Objects in the
+        // first frame persist through a take; a product that is only a reference gets dropped. Sume refuses
+        // image_url together with reference images for both Wan and Seedance (400 invalid_request, 2026-10-28),
+        // so people who enter later come from the prompt's visual tags.
+        body.image_url = refs.openingFrameUrl;
     } else {
         const people = [...new Set(seg.shots.flatMap((s) => s.shot.inFrame ?? []))].map((n) => refs.castImageUrls[n]).filter((u): u is string => Boolean(u));
         const usesProduct = seg.shots.some((s) => s.shot.usesProductImage);
         const images = [...(refs.setUrl ? [refs.setUrl] : []), ...people, ...(usesProduct ? refs.productImageUrls.slice(0, 1) : [])].slice(0, 10);
         if (images.length) body.reference_image_urls = images;
     }
-    return { modelPath: `sume/${r.model}`, body, generatedSeconds: seg.duration, resolution: r.resolution, usesReferences: !startFrameUrl };
+    return { modelPath: `sume/${r.model}`, body, generatedSeconds: seg.duration, resolution: r.resolution, usesReferences: Boolean(body.reference_image_urls) };
+}
+
+/**
+ * Opening frame for a single take: the first shot's composition with the real product placed where nobody can
+ * miss it. Inputs, in order: the set still, the people in the first shot, the product photo.
+ */
+export function buildOpeningFramePrompt(list: ShotList, people: string[], hasSet: boolean, hasProduct: boolean): string {
+    const first = list.shots[0];
+    const lines: string[] = ['A single frame grabbed from a vertical 9:16 phone video, not a posed photo.'];
+    if (first) lines.push(`${trimDot(first.firstFrame || actionOnly(first.visualPrompt))}.`);
+    let n = 1;
+    if (hasSet) lines.push(`Image ${n++} is the room: keep its layout, light and clutter.`);
+    for (const name of people) {
+        const c = (list.cast ?? []).find((x) => x.name === name);
+        lines.push(`Image ${n++} is ${c?.tag ? `the ${c.tag}` : name}: keep the same face, hair and clothes.`);
+    }
+    if (hasProduct) {
+        lines.push(`Image ${n++} is the product. Put one of these cans on the table in the foreground, close to the camera and clearly in focus, label facing the camera so the logo and illustration are readable. Reproduce it exactly; ignore the hands, text and background of that photo.`);
+    }
+    lines.push('Ordinary people mid-moment with relaxed expressions, not looking at the lens. Phone-camera quality: slight noise, auto exposure, natural skin, no retouching. No text or captions.');
+    return lines.join(' ');
 }

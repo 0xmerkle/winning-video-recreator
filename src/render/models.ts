@@ -197,10 +197,11 @@ export const imageModelFor = (config: Config) => config.render.presenterImageMod
  * the video model copies a reference's pose and expression, so a posed group shot grinning at the lens
  * (what the old presenter still was) turns every shot into a lineup of people mugging for the camera.
  */
-export function castImagePrompt(member: { look: string }): string {
+export function castImagePrompt(member: { look: string; tag?: string }): string {
     // No set and no products: the still is only for the person. The set's description names the product, and an
     // invented can or box in the still gets copied into every shot instead of the real packshot reference.
-    return `Candid smartphone photo of one ordinary person: ${member.look}. Plain, slightly messy home background with no drinks, cans, packaging, logos or branded products anywhere. Relaxed neutral expression, mouth closed, looking slightly away from the camera, mid-moment rather than posing. Natural window light, natural skin texture with pores and small imperfections, no retouching, no studio lighting. Vertical photo, upper body in frame.`;
+    // The tag says woman/man; a look written without it lets the image model pick, and the video follows the still.
+    return `Candid smartphone photo of one ordinary person${member.tag ? `, a ${member.tag.replace(/^(a|an|the)\s+/i, '')}` : ''}: ${member.look}. Plain, slightly messy home background with no drinks, cans, packaging, logos or branded products anywhere. Relaxed neutral expression, mouth closed, looking slightly away from the camera, mid-moment rather than posing. Natural window light, natural skin texture with pores and small imperfections, no retouching, no studio lighting. Vertical photo, upper body in frame.`;
 }
 
 /** Single presenter still, for shot lists without a cast. Same candid treatment. */

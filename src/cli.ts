@@ -8,6 +8,7 @@ import { type Config, parseConfig, WatchlistSchema } from './config.js';
 import { hasHiggsfieldKey, hasSecret, loadEnv } from './lib/env.js';
 import { consoleLogger } from './lib/log.js';
 import { runAll, runStage, runWatchlist, STAGES, type StageName, writeSummary } from './pipeline.js';
+import { importBreakdown, reviewStage } from './stages/review.js';
 import { createRun, latestRunId, openRun, readCosts, RUNS_ROOT, sumCosts } from './run.js';
 
 const HELP = `winning-video-recreator (wvr)
@@ -23,6 +24,9 @@ Commands:
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
   watch               Run every config in a watchlist (-w) under one total spending cap
+  review              Lay out a selected video for Claude Code to analyze: frames every 0.5s on labeled
+                      sheets, scene cuts, a local Whisper transcript (runs/<id>/videos/<v>/review/)
+  import-breakdown    Validate and store a breakdown written in Claude Code (--only <videoId> --file <json>)
 
 Options:
   -c, --config <path>   Config file (default: the run's saved config.json when working on an
@@ -60,6 +64,7 @@ async function main(): Promise<void> {
             fixtures: { type: 'string' },
             only: { type: 'string' },
             watchlist: { type: 'string', short: 'w' },
+            file: { type: 'string' },
             help: { type: 'boolean', short: 'h', default: false },
         },
     });
@@ -104,6 +109,17 @@ async function main(): Promise<void> {
         return;
     }
 
+    if (command === 'review' || command === 'import-breakdown') {
+        const ctx = await openRun(values.run ?? (await requireLatest()), config);
+        if (command === 'review') {
+            for (const pack of await reviewStage(ctx, { only: values.only })) console.log(`${pack.videoId}: ${pack.sheets.length} sheets, cuts at ${pack.sceneCuts.join(', ') || 'none'}s -> ${pack.dir}`);
+        } else {
+            if (!values.only || !values.file) throw new Error('import-breakdown needs --only <videoId> and --file <breakdown.json>');
+            await importBreakdown(ctx, values.only, values.file);
+        }
+        return;
+    }
+
     if (command === 'summary') {
         const ctx = await openRun(values.run ?? (await requireLatest()), config);
         console.log(await writeSummary(ctx));
@@ -138,7 +154,7 @@ async function requireLatest(): Promise<string> {
  */
 async function resolveConfigPath(command: string, v: Record<string, unknown>): Promise<string> {
     if (v.config) return v.config as string;
-    const usesExistingRun = command === 'summary' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
+    const usesExistingRun = command === 'summary' || command === 'review' || command === 'import-breakdown' || (command === 'all' && Boolean(v.from || v.run)) || ((STAGES as readonly string[]).includes(command) && !v.new && !(command === 'scrape' && !v.run));
     if (usesExistingRun) {
         const runId = (v.run as string | undefined) ?? (await latestRunId());
         const saved = runId ? join(RUNS_ROOT, runId, 'config.json') : null;

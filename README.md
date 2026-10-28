@@ -59,6 +59,8 @@ npm run wvr -- recreate  [-r <runId>] [--writer claude|stub]
 npm run wvr -- render    [-r <runId>] [--mode mock|live] [--model wan-3.0|seedance-2.5] [--resolution 480p|720p|1080p]
 npm run wvr -- all -r <runId> --from analyze         # resume a run from a stage
 npm run wvr -- summary   [-r <runId>]
+npm run wvr -- review    [-r <runId>] [--only <videoId>]   # frames every 0.5s on labeled sheets + local Whisper transcript, for Claude Code to analyze
+npm run wvr -- import-breakdown -r <runId> --only <videoId> --file breakdown.json   # validate + store a breakdown written in Claude Code
 npm run wvr -- watch -w config/watchlist.example.json   # every config in a watchlist, one total cap
 npm run tl -- analyze --file <video.mp4> [--out x.json]        # TwelveLabs breakdown, shared schema
 npm run tl -- ask --file <video.mp4> --prompt "What is said in the first 3 seconds?"

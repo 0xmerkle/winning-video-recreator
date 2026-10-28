@@ -9,6 +9,7 @@ export { downloadStage } from './stages/download.js';
 export { analyzeStage } from './stages/analyze.js';
 export { recreateStage } from './stages/recreate.js';
 export { renderStage, assertAllowedReference } from './stages/render.js';
+export { reviewStage, importBreakdown, breakdownSchemaForAgents } from './stages/review.js';
 export { rankVideos, computeSignals, percentileRanks, weightedScore, engagementRate, outlierScore, median } from './ranking/score.js';
 export { normalizeTikTok } from './sources/tiktok.js';
 export { normalizeInstagram } from './sources/instagram.js';

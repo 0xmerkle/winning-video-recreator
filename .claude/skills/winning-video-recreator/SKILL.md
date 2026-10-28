@@ -70,6 +70,12 @@ Read the ranking before going further. Check the accounts returned recent videos
 
 ## 5. Analyze, write, storyboard and render
 
+**Two ways to analyze.** TwelveLabs (`"analyzer": "twelvelabs"`) runs unattended, so use it in `watch` and scheduled runs. When you're in the session, the frame-by-frame review is better: on the Bloom Tapple reel it caught the 0.5x lens, the player filming, the viral-sound joke and the jump cuts, all of which TwelveLabs missed.
+1. `npm run wvr -- review -r <runId> --only <videoId>`: frames every 0.5 s on contact sheets (timestamps, cuts in red) plus a word-timed transcript from local Whisper (`mlx_whisper`, free).
+2. Read every sheet and the transcript in `videos/<id>/review/`. Write the breakdown in the shared schema (`BreakdownSchema`, see `src/analyzers/schema.ts`): who holds the phone, lens, camera height, where people look, how big the acting really is, every line with its speaker, what the joke is, and where the product sits.
+3. `npm run wvr -- import-breakdown -r <runId> --only <videoId> --file <breakdown.json>` validates and stores it. Then run `recreate` and `render` as usual.
+
+
 ```bash
 npm run wvr -- all -r <runId> --from download
 ```
@@ -94,6 +100,7 @@ For each video in `runs/<runId>/videos/<id>/`:
 - **Text-only fixes are free.** Edit `onScreenText` in `shotlist.json`, then `npm run wvr -- render -r <runId> --only <id>`. Unchanged shots reuse their paid clips.
 - **Prompt or duration changes cost money.** Each changed shot is generated again. Say the cost first.
 - **Switching models:** `npm run wvr -- render -r <runId> --model seedance-2.5`. It reuses the storyboard (no new stills), renders into its own folder and keeps the other model's version. Quote the cost first.
+- **Product missing or a face drifting in a single take:** single takes start from `render/opening-frame.png` (set + first people + the real product). Anything in that frame stays; people who enter later come from text only, so put every player in the first shot when faces must match.
 - **Bad keyframe:** look at `render/keyframes/shot-NN.png`. If the composition, a face or the product is wrong, fix `firstFrame` in `shotlist.json` and render again; only that keyframe and its shot are regenerated.
 - **One video at a time:** add `--only <videoId>` to analyze, recreate or render.
 

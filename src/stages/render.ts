@@ -13,7 +13,7 @@ import { renderMockCard } from '../render/cards.js';
 import { createRenderClient, type GenerateOptions, type RenderClient } from '../render/client.js';
 import { buildKeyframePrompt, buildShotRequest, castImagePrompt, imageModelFor, presenterImagePrompt, setPlatePrompt, type ShotRefs, type ShotRequest } from '../render/models.js';
 import { stillToClip, stitch, type StitchClip } from '../render/stitch.js';
-import { buildTakeRequest, planTake, type TakePlan } from '../render/take.js';
+import { buildOpeningFramePrompt, buildTakeRequest, planTake, type TakePlan } from '../render/take.js';
 import { addCost, readCosts, readJson, readJsonIfExists, type RunContext, safeId, sumCosts, writeJson } from '../run.js';
 import { markRecreated } from '../state.js';
 import type { RankedVideo } from '../types.js';
@@ -157,11 +157,11 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
             endKeyframeUrls: storyboard ? Object.fromEntries(shotList.shots.filter((s) => s.lastFrame?.trim()).map((s) => [s.index, `<end-keyframe:${s.index}>`])) : undefined,
         };
         requests = plan
-            ? plan.segments.map((seg, i) => buildTakeRequest(seg, shotList, ctx.config, { setUrl: '<set-still>', castImageUrls: refs.castImageUrls, productImageUrls: refs.productImageUrls }, i > 0 ? `<last-frame-of-segment-${i}>` : null))
+            ? plan.segments.map((seg, i) => buildTakeRequest(seg, shotList, ctx.config, { setUrl: '<set-still>', castImageUrls: refs.castImageUrls, productImageUrls: refs.productImageUrls, openingFrameUrl: r.storyboard ? '<opening-frame>' : null }, i > 0 ? `<last-frame-of-segment-${i}>` : null))
             : shotList.shots.map((s) => buildShotRequest(s, shotList, refs, ctx.config));
         // Stills: one per cast member in frame, plus the set, one keyframe per shot and an end keyframe per moving shot.
         const endFrames = shotList.shots.filter((s) => s.lastFrame?.trim()).length;
-        const stills = Object.keys(refs.castImageUrls).length + (storyboard ? 1 + shotList.shots.length + endFrames : plan ? 1 : 0);
+        const stills = Object.keys(refs.castImageUrls).length + (storyboard ? 1 + shotList.shots.length + endFrames : plan ? 1 + (r.storyboard ? 1 : 0) : 0);
         estimatedUsd = Number((requests.reduce((t, q) => t + estimateFromTable(ctx, q), 0) + stills * ctx.config.budget.usdPerImage).toFixed(2));
         if (storyboard) {
             const inputs = (s: PlannedShot) => keyframeInputs(s, shotList, true, ctx.config.product.images.length > 0);
@@ -229,14 +229,19 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
         // generated once per video and cached so every model and resolution keeps the same people.
         const stillUrls: Record<string, string> = {};
         if (r.presenterReference && shotList.cast?.length) {
-            const cached = (await readJsonIfExists<Record<string, { url: string }>>(ctx, `${rel}/render/cast.json`)) ?? {};
+            const cached = (await readJsonIfExists<Record<string, { url: string; key?: string }>>(ctx, `${rel}/render/cast.json`)) ?? {};
             for (const member of shotList.cast) {
                 if (!shotList.shots.some((s) => s.inFrame?.includes(member.name))) continue;
-                const url = cached[member.name]?.url ?? (await generateStill(ctx, client, ranked, `cast ${member.name}`, castImagePrompt(member), canSpend, waitOpts(`Still ${member.name}`)));
+                // Keyed by the prompt, so a corrected description (say, a missing "woman") makes a new photo.
+                const prompt = castImagePrompt(member);
+                const key = createHash('sha256').update(prompt).digest('hex').slice(0, 16);
+                // Entries from before keys existed count as stale: their prompts lacked the woman/man tag.
+                const hit = cached[member.name]?.key === key ? cached[member.name]?.url : undefined;
+                const url = hit ?? (await generateStill(ctx, client, ranked, `cast ${member.name}`, prompt, canSpend, waitOpts(`Still ${member.name}`)));
                 if (!url) continue;
                 stillUrls[member.name] = url;
-                if (!cached[member.name]) {
-                    cached[member.name] = { url };
+                if (!hit) {
+                    cached[member.name] = { url, key };
                     await writeJson(ctx, `${rel}/render/cast.json`, cached);
                     await downloadFile(url, join(vdir, 'render', `cast-${safeId(member.name)}.png`)).catch(() => {});
                 }
@@ -303,7 +308,26 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
         }
 
         if (plan) {
+            // Opening frame: the first shot composed from the set, its people and the real product photo, so the
+            // product is in the take from the first frame on. Cached with the storyboard.
+            let openingFrameUrl: string | null = null;
+            if (r.storyboard) {
+                const firstPeople = (shotList.shots[0]?.inFrame ?? []).filter((n) => stillUrls[n]).slice(0, 3);
+                const hasProduct = productImageUrls.length > 0 && shotList.shots.some((s) => s.usesProductImage);
+                const prompt = buildOpeningFramePrompt(shotList, firstPeople, Boolean(board.set), hasProduct);
+                const imageUrls = [...(board.set ? [board.set.url] : []), ...firstPeople.map((n) => stillUrls[n] as string), ...(hasProduct ? [productImageUrls[0] as string] : [])];
+                const key = keyOf(JSON.stringify({ prompt, imageUrls }));
+                const cached = board.keyframes.opening;
+                openingFrameUrl = cached?.key === key ? cached.url : await generateStill(ctx, client, ranked, 'opening frame', prompt, canSpend, waitOpts('Opening frame'), { model: r.keyframeModel, imageUrls });
+                if (openingFrameUrl && cached?.key !== key) {
+                    board.keyframes.opening = { url: openingFrameUrl, key };
+                    await save();
+                    await downloadFile(openingFrameUrl, join(vdir, 'render', 'opening-frame.png')).catch(() => {});
+                }
+            }
+            keyframeUrls = openingFrameUrl ? { 0: openingFrameUrl } : undefined;
             outcomes = await renderTakes(ctx, client, ranked, plan, shotList, {
+                openingFrameUrl,
                 setUrl: board.set?.url ?? null,
                 castImageUrls: stillUrls,
                 productImageUrls,
@@ -435,6 +459,7 @@ async function renderTakes(
     plan: TakePlan,
     shotList: ShotList,
     o: {
+        openingFrameUrl: string | null;
         setUrl: string | null;
         castImageUrls: Record<string, string>;
         productImageUrls: string[];
@@ -452,7 +477,7 @@ async function renderTakes(
     for (const [i, seg] of plan.segments.entries()) {
         const index = i + 1;
         const clip = join(o.shotsDir, `take-${String(index).padStart(2, '0')}.mp4`);
-        const req = buildTakeRequest(seg, shotList, ctx.config, { setUrl: o.setUrl, castImageUrls: o.castImageUrls, productImageUrls: o.productImageUrls }, startFrame);
+        const req = buildTakeRequest(seg, shotList, ctx.config, { setUrl: o.setUrl, castImageUrls: o.castImageUrls, productImageUrls: o.productImageUrls, openingFrameUrl: o.openingFrameUrl }, startFrame);
         const bodyHash = hashBody(req);
         const prev = o.previous?.shots.find((s) => s.index === index);
         let outcome: ShotOutcome;

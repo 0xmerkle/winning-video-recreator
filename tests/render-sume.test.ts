@@ -227,8 +227,13 @@ describe('draft render against a fake Sume', () => {
         expect(videos.length).toBe(1);
         const take = videos[0]?.body as Record<string, unknown>;
         expect(take).toMatchObject({ model: 'wan-3.0', duration: 8, resolution: '480p' });
-        // set still + both people + the product photo
-        expect((take.reference_image_urls as string[]).length).toBe(4);
+        // Starts from the composed opening frame, with no reference images (Sume refuses both together).
+        expect(String(take.image_url)).toMatch(/\/media\/job_image_/);
+        expect(take.reference_image_urls).toBeUndefined();
+        const opening = mine.find((j) => j.router === 'image' && String(j.body.prompt).includes('Put one of these cans on the table in the foreground'));
+        // set still + Maya (in the first shot) + the product photo
+        expect((opening?.body.image_urls as string[]).length).toBe(3);
+        expect(String(take.prompt)).toContain('Product: a Fizz can exactly like the product reference photo');
         const prompt = String(take.prompt);
         expect(prompt).toContain('single take with no cuts');
         expect(prompt).toContain('0-2s: the woman in gray sweatshirt spins the wheel');
@@ -237,8 +242,8 @@ describe('draft render against a fake Sume', () => {
         expect(prompt).toContain('The woman in green cardigan says to the others: "zero sugar"');
         expect(prompt).toContain('Each person keeps one natural, ordinary voice for the whole video');
         expect(prompt).not.toMatch(/\bMaya\b|\bTess\b/);
-        // No per-shot keyframes in single-take mode, only the cast stills and the set still.
-        expect(mine.filter((j) => j.router === 'image').length).toBe(3);
+        // No per-shot keyframes in single-take mode: the cast stills, the set still and the opening frame.
+        expect(mine.filter((j) => j.router === 'image').length).toBe(4);
         expect(manifest?.strategy).toBe('single');
         expect(existsSync(join(ctx.dir, 'videos/tiktok_11/render/wan-3.0-480p/final.mp4'))).toBe(true);
     }, 60_000);
