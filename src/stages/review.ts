@@ -104,6 +104,10 @@ async function buildPack(ctx: RunContext, ranked: RankedVideo, video: string): P
 
 /** Word-timed transcript from local Whisper (mlx). Returns readable "[start-end] text" lines, or null if Whisper isn't available. */
 async function transcribe(ctx: RunContext, video: string, dir: string): Promise<string | null> {
+    if (!(await probe(video)).hasAudio) {
+        ctx.log.warn('The video has no audio track; the review pack has frames only');
+        return null;
+    }
     const wav = join(dir, 'audio.wav');
     await ffmpeg(['-i', video, '-vn', '-ac', '1', '-ar', '16000', wav]);
     const jsonPath = join(dir, 'transcript.json');

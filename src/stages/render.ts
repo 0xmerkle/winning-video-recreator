@@ -312,7 +312,9 @@ async function renderOne(ctx: RunContext, ranked: RankedVideo, mode: RenderMode)
             // product is in the take from the first frame on. Cached with the storyboard.
             let openingFrameUrl: string | null = null;
             if (r.storyboard) {
-                const firstPeople = (shotList.shots[0]?.inFrame ?? []).filter((n) => stillUrls[n]).slice(0, 3);
+                // Everyone who plays, not only the first shot's people: anyone missing from the opening frame gets
+                // invented from text (Sume takes no references next to a start frame) and drifts from their photo.
+                const firstPeople = [...new Set(shotList.shots.flatMap((s) => s.inFrame ?? []))].filter((n) => stillUrls[n]).slice(0, 4);
                 const hasProduct = productImageUrls.length > 0 && shotList.shots.some((s) => s.usesProductImage);
                 const prompt = buildOpeningFramePrompt(shotList, firstPeople, Boolean(board.set), hasProduct);
                 const imageUrls = [...(board.set ? [board.set.url] : []), ...firstPeople.map((n) => stillUrls[n] as string), ...(hasProduct ? [productImageUrls[0] as string] : [])];

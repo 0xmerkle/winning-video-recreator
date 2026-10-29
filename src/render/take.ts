@@ -215,6 +215,7 @@ export function buildOpeningFramePrompt(list: ShotList, people: string[], hasSet
     const first = list.shots[0];
     const lines: string[] = ['A single frame grabbed from a vertical 9:16 phone video, not a posed photo.'];
     if (first) lines.push(`${trimDot(first.firstFrame || actionOnly(first.visualPrompt))}.`);
+    if (people.length > 1) lines.push('Widen the framing just enough that every person below is visible in this frame, even if some are partly cut off at the edges.');
     let n = 1;
     if (hasSet) lines.push(`Image ${n++} is the room: keep its layout, light and clutter.`);
     for (const name of people) {

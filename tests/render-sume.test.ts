@@ -231,8 +231,9 @@ describe('draft render against a fake Sume', () => {
         expect(String(take.image_url)).toMatch(/\/media\/job_image_/);
         expect(take.reference_image_urls).toBeUndefined();
         const opening = mine.find((j) => j.router === 'image' && String(j.body.prompt).includes('Put one of these cans on the table in the foreground'));
-        // set still + Maya (in the first shot) + the product photo
-        expect((opening?.body.image_urls as string[]).length).toBe(3);
+        // set still + every player (Maya and Tess) + the product photo
+        expect((opening?.body.image_urls as string[]).length).toBe(4);
+        expect(String(opening?.body.prompt)).toContain('every person below is visible');
         expect(String(take.prompt)).toContain('Product: a Fizz can exactly like the product reference photo');
         const prompt = String(take.prompt);
         expect(prompt).toContain('single take with no cuts');
