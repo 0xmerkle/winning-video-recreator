@@ -41,7 +41,8 @@ const RenderModeSchema = z.preprocess((v) => (v === 'draft' || v === 'final' ? '
 
 export const ConfigSchema = z.object({
     name: z.string().default('run'),
-    accounts: z.array(AccountSchema).min(1),
+    /** Accounts to scrape and rank. Not needed in copy mode (scrape.urls). */
+    accounts: z.array(AccountSchema).default([]),
     scrape: z
         .object({
             videosPerAccount: z.number().int().min(1).max(200).default(30),
@@ -63,6 +64,11 @@ export const ConfigSchema = z.object({
             skipPaid: z.boolean().default(false),
             /** Hard cap in USD per Actor run (pay-per-event). */
             maxChargeUsdPerRun: z.number().positive().default(1),
+            /**
+             * Copy mode: specific TikTok or Instagram post URLs to recreate. When set, the accounts are not scraped, and
+             * rank selects exactly these posts, skipping the outlier floor and the recreated ledger.
+             */
+            urls: z.array(z.string().url()).default([]),
             /** Path to a normalized fixtures JSON. When set, scrape reads it instead of calling Apify. */
             fixtures: z.string().optional(),
             tiktokActor: z.string().default('clockworks/tiktok-scraper'),
@@ -164,6 +170,10 @@ export const ConfigSchema = z.object({
             usdPerImage: z.number().positive().default(0.04),
         })
         .prefault({}),
+}).superRefine((c, issue) => {
+    if (!c.accounts.length && !c.scrape.urls.length && !c.scrape.fixtures) {
+        issue.addIssue({ code: 'custom', path: ['accounts'], message: 'Add at least one account, or give video URLs to copy (wvr copy <url>)' });
+    }
 });
 
 /** A list of configs (each: tracked accounts + the product to recreate for) run together under one spending cap. */

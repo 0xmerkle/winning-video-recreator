@@ -31,6 +31,16 @@ npm run wvr -- status
 
 These should say `set`: `APIFY_TOKEN`, `OPENROUTER_API_KEY` (Claude via OpenRouter), `TWELVELABS_API_KEY`, and `SUME_API_KEY` for the default render provider. `HF_API_KEY` (`<key id>:<key secret>`) is only needed with `render.provider: higgsfield`.
 
+## Copying one specific video
+
+When the user hands over a TikTok or Instagram video URL ("copy this one"), skip the account scrape and ranking:
+
+```bash
+npm run wvr -- copy <url> [more urls] -c config/<name>.json --mode mock   # scrape just that post, analyze, write, mock render
+```
+
+The config supplies only the product, caps and render settings; its accounts are ignored. The video is recreated even if it's below the outlier floor or was recreated before. For the best script, run `review` and write the breakdown yourself (step 5) before `recreate`, then render `--mode live` once the user OKs the cost.
+
 ## 2. Pin down the accounts
 
 Ask for 1–5 accounts that keep winning with one format. If the user gives a brand, a store link or a product page, find the brand's handles yourself, then **verify them before spending anything else**:

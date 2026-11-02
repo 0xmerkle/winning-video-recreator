@@ -60,7 +60,7 @@ describe('config', () => {
         expect(c.claude.model).toBe('anthropic/claude-opus-5.5');
     });
     it('rejects bad input with a readable message', () => {
-        expect(() => parseConfig({ accounts: [] })).toThrow(/accounts/);
+        expect(() => parseConfig({ accounts: [], product: { name: 'P', description: 'd' } })).toThrow(/accounts/);
     });
 });
 

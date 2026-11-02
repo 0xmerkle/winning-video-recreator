@@ -49,17 +49,17 @@
   "ranking": {
     "minOutlier": 3
   },
-  "topN": 3,
+  "topN": 1,
   "analyzer": "twelvelabs",
   "render": {
     "mode": "live",
     "provider": "sume",
-    "model": "wan-3.0",
+    "model": "seedance-2.5",
     "resolution": "720p",
     "storyboard": true
   },
   "budget": {
-    "maxUsdPerRun": 5,
-    "maxUsdPerVideo": 2
+    "maxUsdPerRun": 7.5,
+    "maxUsdPerVideo": 7.5
   }
 }

@@ -5,8 +5,8 @@ import { ApifyClient } from 'apify-client';
 
 import { getSecret } from '../lib/env.js';
 import { addCost, type RunContext, writeJson } from '../run.js';
-import { buildInstagramInput, type InstagramReelItem, normalizeInstagram } from '../sources/instagram.js';
-import { buildTikTokInput, normalizeTikTok, type TikTokItem } from '../sources/tiktok.js';
+import { buildInstagramInput, buildInstagramReelUrlInput, type InstagramReelItem, normalizeInstagram } from '../sources/instagram.js';
+import { buildTikTokInput, buildTikTokPostInput, normalizeTikTok, type TikTokItem } from '../sources/tiktok.js';
 import type { Video } from '../types.js';
 
 export interface ScrapeResult {
@@ -41,8 +41,42 @@ async function instagramFollowers(ctx: RunContext, client: ApifyClient, handles:
     return out;
 }
 
+/** Which scraper a post URL belongs to. */
+export function urlPlatform(url: string): 'tiktok' | 'instagram' {
+    const host = new URL(url).host.toLowerCase();
+    if (host.endsWith('tiktok.com')) return 'tiktok';
+    if (host.endsWith('instagram.com')) return 'instagram';
+    throw new Error(`Not a TikTok or Instagram URL: ${url}`);
+}
+
+/** Copy mode: scrape exactly the given posts, one Actor run per platform. */
+async function scrapeUrls(ctx: RunContext, client: ApifyClient, urls: string[]): Promise<ScrapeResult> {
+    const videos: Video[] = [];
+    const perAccount: ScrapeResult['perAccount'] = [];
+    for (const platform of ['tiktok', 'instagram'] as const) {
+        const mine = urls.filter((u) => urlPlatform(u) === platform);
+        if (!mine.length) continue;
+        try {
+            const input = platform === 'tiktok' ? buildTikTokPostInput(mine, ctx.config) : buildInstagramReelUrlInput(mine, ctx.config);
+            const actor = platform === 'tiktok' ? ctx.config.scrape.tiktokActor : ctx.config.scrape.instagramActor;
+            const { runId, items } = await callActor(ctx, client, actor, input, `${platform}:urls`);
+            await writeJson(ctx, `scrape/raw-${platform}-urls.json`, items);
+            const normalized = platform === 'tiktok' ? (items as TikTokItem[]).map((i) => normalizeTikTok(i, 'unknown')) : (items as InstagramReelItem[]).map((i) => normalizeInstagram(i, 'unknown'));
+            const found = normalized.filter((v): v is Video => v !== null);
+            videos.push(...found);
+            perAccount.push({ platform, handle: 'urls', count: found.length, runId });
+            if (found.length < mine.length) ctx.log.warn(`Only ${found.length} of ${mine.length} ${platform} URL(s) came back; private, deleted or a photo post?`);
+        } catch (error) {
+            ctx.log.error(`Scrape failed for ${platform} URLs`, { error: String(error) });
+            perAccount.push({ platform, handle: 'urls', count: 0, error: String(error) });
+        }
+    }
+    return { videos, perAccount };
+}
+
 export async function scrapeFromApify(ctx: RunContext): Promise<ScrapeResult> {
     const client = new ApifyClient({ token: getSecret('APIFY_TOKEN') });
+    if (ctx.config.scrape.urls.length) return scrapeUrls(ctx, client, ctx.config.scrape.urls);
     const { accounts } = ctx.config;
     const igFollowers = await instagramFollowers(
         ctx,

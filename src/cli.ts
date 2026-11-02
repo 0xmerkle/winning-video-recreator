@@ -23,6 +23,8 @@ Commands:
   summary             Rewrite runs/<id>/summary.md
   status              Show which keys are set (never their values) and the latest run
   validate            Validate a config file
+  copy <url> [url...]  Recreate these specific TikTok/Instagram videos for the config's product: scrape just
+                      them, then download, analyze, recreate and render (no ranking floor)
   watch               Run every config in a watchlist (-w) under one total spending cap
   review              Lay out a selected video for Claude Code to analyze: frames every 0.5s on labeled
                       sheets, scene cuts, a local Whisper transcript (runs/<id>/videos/<v>/review/)
@@ -42,6 +44,7 @@ Options:
       --top <n>         Override topN
       --fixtures <path> Scrape from a normalized fixtures file instead of Apify
       --only <videoId>  Limit analyze/recreate/render to one video id (e.g. tiktok:123)
+      --url <url>       Copy mode on scrape/all: scrape these post URLs instead of the accounts (repeatable)
   -w, --watchlist <path>  Watchlist JSON for "watch": { maxUsdTotal, configs: [paths] }
   -h, --help
 `;
@@ -65,6 +68,7 @@ async function main(): Promise<void> {
             only: { type: 'string' },
             watchlist: { type: 'string', short: 'w' },
             file: { type: 'string' },
+            url: { type: 'string', multiple: true },
             help: { type: 'boolean', short: 'h', default: false },
         },
     });
@@ -94,9 +98,22 @@ async function main(): Promise<void> {
 
     const configPath = await resolveConfigPath(command, values);
     const raw = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
+    // Copy mode: URLs from `copy <url...>` or --url replace the account scrape. Injected before parsing so a config
+    // without accounts still validates.
+    const urls = [...(command === 'copy' ? positionals.slice(1) : []), ...((values.url as string[] | undefined) ?? [])];
+    if (urls.length) raw.scrape = { ...((raw.scrape as Record<string, unknown>) ?? {}), urls };
     const config: Config = applyOverrides(parseConfig(raw), values);
     if (command === 'validate') {
         console.log(`OK: ${configPath} (${config.accounts.length} accounts, topN ${config.topN}, render ${config.render.mode})`);
+        return;
+    }
+
+    if (command === 'copy') {
+        if (!urls.length) throw new Error('copy needs at least one TikTok or Instagram video URL');
+        config.name = `${config.name}-copy`;
+        const ctx = await createRun(config);
+        ctx.log.info(`Copy run ${ctx.runId} for ${urls.length} URL(s) -> ${ctx.dir}`);
+        console.log(`\n${await runAll(ctx)}`);
         return;
     }
 

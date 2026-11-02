@@ -33,6 +33,7 @@ export function filterCandidates(videos: Video[], ctx: Pick<RunContext, 'config'
 /** Stage 2: score and rank scraped videos. Writes rank/ranked.json, rank/ranked.md, rank/selected.json. */
 export async function rankStage(ctx: RunContext, opts: { stateRoot?: string } = {}): Promise<RankOutput> {
     const videos = await readJson<Video[]>(ctx, 'scrape/videos.json');
+    if (ctx.config.scrape.urls.length) return selectCopies(ctx, videos);
     const { kept, excluded } = filterCandidates(videos, ctx);
     // The outlier score uses each account's median over everything scraped, not only the kept videos,
     // so pinned/filtered posts still count toward "what's normal" for that account.
@@ -66,4 +67,20 @@ export async function rankStage(ctx: RunContext, opts: { stateRoot?: string } = 
     const skippedNote = notEligible.size ? ` (${notEligible.size} ranked but not eligible: already recreated or under the outlier floor)` : '';
     ctx.log.info(`Ranked ${ranked.length} videos (excluded ${excluded.length - notEligible.size})${skippedNote}; selected ${selected.length ? selected.map((s) => `#${s.rank}`).join(', ') : 'nothing new'}\n${rankedTableConsole(ranked, selected)}`);
     return { ranked, selected, excluded };
+}
+
+/**
+ * Copy mode: the user picked the videos, so every scraped post with a video file is selected, whatever its
+ * views, age or recreation history. Signals are still computed for the report (outlier is 1 with no account pool).
+ */
+async function selectCopies(ctx: RunContext, videos: Video[]): Promise<RankOutput> {
+    const withVideo = videos.filter((v) => v.videoUrl);
+    const excluded = videos.filter((v) => !v.videoUrl).map((v) => ({ id: v.id, reason: 'no video url' }));
+    const ranked = rankVideos(withVideo, { weights: ctx.config.ranking.weights, normalizeWithin: ctx.config.ranking.normalizeWithin, medianPool: withVideo });
+    await writeJson(ctx, 'rank/ranked.json', ranked);
+    await writeJson(ctx, 'rank/selected.json', ranked);
+    await writeJson(ctx, 'rank/excluded.json', excluded);
+    await writeText(ctx, 'rank/ranked.md', [`# Copy mode (${ranked.length} video${ranked.length === 1 ? '' : 's'})`, '', 'Videos given by URL; all selected, no ranking floor.', '', rankedTableMarkdown(ranked, ranked)].join('\n'));
+    ctx.log.info(`Copy mode: selected ${ranked.map((r) => `@${r.video.handle} ${r.video.id}`).join(', ') || 'nothing (no video came back)'}`);
+    return { ranked, selected: ranked, excluded };
 }

@@ -32,6 +32,12 @@ export interface InstagramReelItem {
     error?: string;
 }
 
+/** Input for specific reels (copy mode): the reel scraper takes reel URLs in `username`. */
+export function buildInstagramReelUrlInput(urls: string[], config: Config): Record<string, unknown> {
+    const { onlyPostsNewerThan: _n, skipPinnedPosts: _p, ...rest } = buildInstagramInput('', config);
+    return { ...rest, username: urls, resultsLimit: 1 };
+}
+
 export function buildInstagramInput(handle: string, config: Config): Record<string, unknown> {
     const s = config.scrape;
     const input: Record<string, unknown> = {

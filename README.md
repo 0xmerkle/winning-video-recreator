@@ -51,6 +51,7 @@ Results land in `runs/<runId>/`. Start with `summary.md`, then `rank/ranked.md`.
 
 ```bash
 npm run wvr -- all       -c <config>                 # everything, no approval steps
+npm run wvr -- copy <url> [url...] -c <config>       # recreate specific TikTok/Instagram videos for the config's product (no ranking floor)
 npm run wvr -- scrape    -c <config>                 # starts a new run
 npm run wvr -- rank      [-r <runId>]                # each stage defaults to the latest run
 npm run wvr -- download  [-r <runId>]

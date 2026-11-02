@@ -32,6 +32,12 @@ export interface TikTokItem {
     };
 }
 
+/** Input for specific TikTok posts (copy mode): same options as a profile scrape, by post URL. */
+export function buildTikTokPostInput(urls: string[], config: Config): Record<string, unknown> {
+    const { profiles: _p, resultsPerPage: _r, profileScrapeSections: _s, profileSorting: _o, excludePinnedPosts: _e, oldestPostDateUnified: _d, ...rest } = buildTikTokInput('', config);
+    return { ...rest, postURLs: urls };
+}
+
 export function buildTikTokInput(handle: string, config: Config): Record<string, unknown> {
     const s = config.scrape;
     const input: Record<string, unknown> = {
