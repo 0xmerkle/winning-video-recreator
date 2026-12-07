@@ -1,62 +1,34 @@
-# winning-video-recreator: spec (v0, 2026-10-08)
+# winning-video-recreator: spec (v2, 2026-12-07)
 
-Video idea: find short-form videos that are already working on organic social for products like yours, understand why they work, and recreate the format for your own product with Higgsfield. This is about organic content, so don't call these "ads" in naming or copy.
+Video idea: Claude Code copies TikTok Shop videos that already sell. It finds the videos earning the most, works out why one works, and remakes its format with AI for the product it sells or for the user's own product. These are organic videos, so don't call them "ads" in naming or copy.
 
 ## The scenario
-A TikTok Shop affiliate or app marketer finds accounts that keep winning with a format while promoting a product, either the same product or one similar to theirs.
-1. Scrape those accounts' videos.
-2. Rank what's performing.
-3. Download and understand the top videos.
-4. Recreate them closely with Higgsfield for your own product.
-5. Post on your own account. Posting is manual and out of scope.
 
-Demo niches: mobile apps and e-commerce / TikTok Shop products.
+A TikTok Shop affiliate or seller wants more videos like the ones already selling.
+
+1. Find the videos that sell, by product, shop, keyword, creator or category, ranked by TikTok Shop revenue.
+2. Pick one and choose the product: the one it sells, or the user's own.
+3. Get the video and work out why it works.
+4. Remake it closely with AI for that product.
+5. Post it on your own account. Posting is manual and out of scope.
 
 ## Decisions
-- TypeScript. Harness level for v0: CLI plus a config file, drivable from Claude Code. A Next.js + shadcn/ui front end is optional and comes later.
-- Sources in v0: **TikTok and Instagram Reels**, organic only. Meta Ad Library and TikTok Creative Center come later.
-- Discovery: **a list of accounts we pick ourselves**, set in config. Hashtag and niche discovery comes later.
-- Fully automatic after sourcing. Once accounts and the product are set, it runs end to end with no approval steps.
-- Outputs per selected video:
-  - a breakdown of why it works
-  - the recreated script and shot list
-  - a rendered video via Higgsfield
-- Update 2026-10-21: generate with **Wan 3.0** via the Higgsfield API (default model), and ingest with **TwelveLabs** first (analyzer `auto` prefers it). Format-only recreation still applies: no source video goes into Wan. Demo niches stay apps and TikTok Shop products.
-- Keys: the user has Apify and TwelveLabs keys; Higgsfield is pending. Higgsfield rendering needs a mock / dry-run mode until the key exists.
 
-## Ranking ("winning")
-Organic metrics per video:
-- views, likes, comments, shares
-- like:comment ratio, share:comment ratio
-- engagement rate
-- outlier score: views versus the account's own median
-
-Weights are configurable. Reuse heuristics from `~/Documents/apify-work/apify-demos/recreate-ads-with-apify` where they apply.
-
-## Analysis (pluggable)
-A module of analyzers that share one output schema:
-- **claude-frames:** ffmpeg extracts frames (scene changes and a fixed interval). Claude analyzes frames together with the transcript (from the scraper's subtitles when available).
-- **twelvelabs:** a script or tool that Claude can call to run TwelveLabs analysis properly.
-
-Output schema:
-- hook (first 1–3 s)
-- beats with timestamps
-- per-shot visuals: framing, camera, setting, subject, on-screen text, transitions
-- pacing
-- audio/voice style
-- CTA
-- why it works
+- **Agent first, no project code (2026-12-07).** The repo is a Claude Code plugin with two skills. The agent does every step itself: the Apify MCP server for data, its own eyes for the breakdown, its own writing for the script, and curl calls to Sume for rendering. The old TypeScript CLI is in `archive/cli-pipeline-2026-12-07.tar.gz` and in git history.
+- **Two skills.** `find-selling-videos` only finds and ranks. `copy-video-format` needs only a TikTok video URL and a product.
+- **The remake promotes the product the user names:** the product the original sells (its TikTok Shop listing, since TikTok doesn't expose a video's linked product), or the user's own (a product page or photos). Never a saved product the user didn't name.
+- **Apify MCP for all web data.** Finding: `lergassy/tiktok-shop-videos-scraper`. Listings: `trakk/tiktok-shop-search-scraper`. The original video: `clockworks/tiktok-video-scraper`. Product pages: `apify/web-fetch` first, `apify/e-commerce-scraping-tool` if blocked. New data steps go in the skills as Apify MCP steps, not as code.
+- **Breakdown by the agent.** Contact sheets from ffmpeg plus subtitles or a local Whisper transcript. This replaced TwelveLabs; on tests the frame review caught the lens, who filmed, the joke and the cuts that TwelveLabs missed.
+- **Script by the agent.** The writing rules that used to live in the code's prompts are in `skills/copy-video-format/references/writing-rules.md`. This replaced the OpenRouter call.
+- **Render on Sume,** called with curl. One candid still per person, a set still, an opening frame with the real packshot, then one continuous take from that frame. Seedance 2.5 by default, Wan 3.0 as the cheaper option. The agent shows the prompts and the cost and waits for an OK before the first paid call.
+- **On-screen text in TikTok's editor.** Many ffmpeg builds can't draw text, and native TikTok text looks right. The agent writes `captions.md` with the text and timing.
+- **Keys.** Apify through the MCP server's sign-in. Sume through the `SUME_API_KEY` environment variable, never printed. No `.env` files are read.
+- **TikTok only.** No account watching, scheduled runs or posting (cut 2026-11-05 to keep the flow small enough to explain).
 
 ## Recreation
-- Recreate closely: same hook pattern, beat order, pacing, shot composition, on-screen text style and visual look, with your product swapped in.
-- The script is adapted for your product in your own words (close in structure and tone, not copied word-for-word).
-- Presenters are new AI characters, never a likeness of the original creator.
-- Original footage and audio are not reused in the output.
-- Render pipeline:
-  1. Generate each shot with Higgsfield (cheap drafts first, then final).
-  2. Stitch with ffmpeg.
-  3. Add on-screen text.
-- Generated videos should carry platform AI-content labels when posted.
 
-## Secrets
-Stored in `.env.local`, which is gitignored. Tooling never reads or prints `.env*` contents outside the app's own config loading.
+- Copy closely: the same hook pattern, beat order, pacing, shot composition, on-screen text style and look, with the product swapped in.
+- New words for the script, close in structure and tone. Claims only from the listing, the page or the user.
+- New AI people, never a likeness of the original creator.
+- No original footage or audio in the output, and none of it is sent to Sume.
+- Generated videos carry TikTok's AI-generated content label when posted.

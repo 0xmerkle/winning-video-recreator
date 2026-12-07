@@ -1,5 +1,7 @@
 # API notes (researched 2026-10-08)
 
+> Since 2026-11-05 the project is the copy flow only (find → copy → mock → live, TikTok, Sume). Sections about account scraping, outlier ranking, Instagram, Higgsfield and shot-by-shot rendering describe removed code; the old code is in `archive/before-trim-2026-11-05.tar.gz`.
+
 What each external API gives us, the fields the pipeline depends on, and the limits that shaped the design.
 
 ## Apify: TikTok (`clockworks/tiktok-scraper`)
@@ -18,6 +20,18 @@ Source: Actor input/output schema via Apify MCP `fetch-actor-details`, https://a
 Observed: `isAd: true` shows up on ordinary-looking brand posts that were boosted. We keep them by default and flag them (`scrape.skipPaid` drops them). Slideshows (`isSlideshow`) are skipped.
 
 Pricing (pay per event, BRONZE tier): $0.003 per result, +$0.001 video download, +$0.041 per transcribed minute, $0.001 per run start.
+
+**Search vs. the shop flag** (tested 2026-11-02): `searchQueries` + `searchSection: "/video"` and `hashtags` work, but they surface viral clips, not shop videos. "energy drink" / "sugar free energy drink" / #energydrink: 0 of 90 had `hasTikTokShopProduct`. Re-scraping 20 of them by `postURLs` also came back false, while a known shop-tagged Bloom post came back true, so the flag is reliable and those videos really aren't tagged. Shopping-intent searches ("tiktok shop energy drink", #tiktokmademebuyit) gave 5 of 90, four of them `isAd`. For shop videos, use the Actor below.
+
+## Apify: TikTok Shop videos (`lergassy/tiktok-shop-videos-scraper`)
+
+Source: input/output schema via Apify MCP `fetch-actor-details`; verified live 2026-11-02 on the keyword "energy drink" and Bloom's product link (51 rows). Community Actor (about 130 users), used only by `wvr find`.
+
+**Input** (`src/find.ts`): any of `keywords`, `productIds` (TikTok Shop product links or IDs: the videos selling that product), `shopIds`, `creators`, `categories`; with none, the country's overall top list. `country` (US default, 15 markets), `period` last30Day | last7Day | lastDay (or `month: "2026-09"`), `sortBy` revenue | views | revenueGrowth | adsRoas, `maxResultsPerSource` (minimum 25), `minRevenue`/`maxRevenue`, `minFollowers`/`maxFollowers`, `aiVideos` all | only | exclude, `addAnalytics` (paid, $0.04/row: units sold, GPM, CPA, duration).
+
+**Output fields we use**: `videoId`, `url`, `title` (the caption), `creatorUsername`, `publishedAt`, `revenue` (USD, for the period), `views`, `isAd` (also run as a Spark Ad; most selling affiliate videos are), `isAiVideo`, `sourceInput`. The last row is `type: "notice"` with the run's charge summary; per-input failures come back as rows with `error`. No duration without analytics. `videoId` matches the TikTok id, so `tiktok:<videoId>` lines up with `state/recreated.json`.
+
+Pricing (BRONZE): $0.0027 per video, $0.005 per run start; duplicates across inputs aren't charged. The run's `usageTotalUsd` doesn't include these events, so `find` estimates the cost from the row count.
 
 ## Apify: Instagram Reels (`apify/instagram-reel-scraper`)
 
@@ -72,6 +86,17 @@ Wan 3.0 Prime (`alibaba/wan-3.0-prime/{text,image,reference}-to-video`) also exi
 All of these would feed the original creator's footage (and with Kling, possibly their audio) into the output. That breaks the recreation rules (no reuse of original footage/audio, never the creator's likeness), so v0 recreates from text prompts plus our own references only (product images and a generated presenter still). `assertAllowedReference` in `src/stages/render.ts` rejects TikTok/Instagram/Apify-hosted media and anything under `runs/`. See the open question in the README.
 
 **Voiceover**: Seedance 2.x and Kling 3.0 generate native audio. We put the line in the prompt as dialogue (`The presenter says to camera, <voice>: "..."`), so each clip comes back with speech and lip movement. There's no Higgsfield TTS endpoint in the catalog. Separate TTS (e.g. ElevenLabs) would need a `VoiceoverProvider` seam plus audio muxing in `stitch.ts`.
+
+## Sume (default render provider)
+
+Sources (checked 2026-10-28): https://www.sume.com/llms.txt, /docs/quickstart, /docs/authentication, /docs/jobs, /docs/video, /docs/models, /docs/uploads, /docs/billing, /pricing, /compare/seedance-2-5-price, /compare/wan-3-0-price.
+
+- **Base** `https://api.sume.com`, **auth** `Authorization: Bearer ${SUME_API_KEY}` (keys from Dashboard → API keys; a per-key spend limit can be set there).
+- **Submit** `POST /v1/video-router/generate` with `model` (`wan-3.0`, `seedance-2.5`, ...), `prompt`, `duration`, `resolution`, `aspect_ratio`, `reference_image_urls` (1–10), `image_url`/`end_image_url`, `generate_audio`, plus an `Idempotency-Key` header. Images: `POST /v1/image-router/generate` (`model`, `prompt`, `aspect_ratio`). Both answer 202 with `data.job.id`, `status_url`, `result_url`.
+- **Poll** `status_url` until `terminal`; `sume_status` is queued / processing / completed / failed / canceled; wait `next_poll_after_seconds`. **Result** `result_url` → `result.artifacts[0].url`. A failed job's result answers 409 `job_failed` with the reason. Failed and canceled jobs are refunded. Don't resubmit a slow job: check it again by id.
+- **Uploads** `POST /v1/files/generate-upload-url { content_type, size_bytes, filename }` → PUT the bytes to `upload_url` with exactly `upload_headers` (no API key) → use `public_url`.
+- **Errors**: `{ error: { code, message, retryable, retry_after_seconds } }`. 402 insufficient_funds, 429 queue_full / rate_limited (retried), 403 api_key_spend_limit_exceeded.
+- **Prices** (provider list price, 0% markup; no estimate endpoint, so they live in `budget.usdPerSecond`): Wan 3.0 $0.05 / $0.10 / $0.20 per second at 480p / 720p / 1080p (the same as Higgsfield's API); Seedance 2.5 $0.1028 / $0.2312 / $0.5686 (about half Higgsfield's API list). Seedream 5.0 Lite stills $0.0339. `GET /v1/video-router/models/{id}` returns live capabilities and pricing.
 
 ## TwelveLabs
 
