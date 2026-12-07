@@ -1,5 +1,7 @@
 # Build notes
 
+> Since 2026-11-05 the project is the copy flow only (find → copy → mock → live, TikTok, Sume). Sections about account scraping, outlier ranking, Instagram, Higgsfield and shot-by-shot rendering describe removed code; the old code is in `archive/before-trim-2026-11-05.tar.gz`.
+
 ## What came from the reference project
 
 Reference: `~/Documents/apify-work/apify-demos/recreate-ads-with-apify` (`meta-ad-competitor-analysis` Actor, `meta-ad-analysis-frontend` Next.js app). It scrapes the Meta Ad Library with `apify/facebook-ads-scraper`, ranks video creatives by public signals, analyzes the top ones with TwelveLabs (Pegasus for scene breakdowns, Marengo for search), and has Gemini write a cross-creative report.

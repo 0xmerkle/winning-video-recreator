@@ -1,5 +1,7 @@
 # API notes (researched 2026-10-08)
 
+> Since 2026-11-05 the project is the copy flow only (find → copy → mock → live, TikTok, Sume). Sections about account scraping, outlier ranking, Instagram, Higgsfield and shot-by-shot rendering describe removed code; the old code is in `archive/before-trim-2026-11-05.tar.gz`.
+
 What each external API gives us, the fields the pipeline depends on, and the limits that shaped the design.
 
 ## Apify: TikTok (`clockworks/tiktok-scraper`)
@@ -18,6 +20,18 @@ Source: Actor input/output schema via Apify MCP `fetch-actor-details`, https://a
 Observed: `isAd: true` shows up on ordinary-looking brand posts that were boosted. We keep them by default and flag them (`scrape.skipPaid` drops them). Slideshows (`isSlideshow`) are skipped.
 
 Pricing (pay per event, BRONZE tier): $0.003 per result, +$0.001 video download, +$0.041 per transcribed minute, $0.001 per run start.
+
+**Search vs. the shop flag** (tested 2026-11-02): `searchQueries` + `searchSection: "/video"` and `hashtags` work, but they surface viral clips, not shop videos. "energy drink" / "sugar free energy drink" / #energydrink: 0 of 90 had `hasTikTokShopProduct`. Re-scraping 20 of them by `postURLs` also came back false, while a known shop-tagged Bloom post came back true, so the flag is reliable and those videos really aren't tagged. Shopping-intent searches ("tiktok shop energy drink", #tiktokmademebuyit) gave 5 of 90, four of them `isAd`. For shop videos, use the Actor below.
+
+## Apify: TikTok Shop videos (`lergassy/tiktok-shop-videos-scraper`)
+
+Source: input/output schema via Apify MCP `fetch-actor-details`; verified live 2026-11-02 on the keyword "energy drink" and Bloom's product link (51 rows). Community Actor (about 130 users), used only by `wvr find`.
+
+**Input** (`src/find.ts`): any of `keywords`, `productIds` (TikTok Shop product links or IDs: the videos selling that product), `shopIds`, `creators`, `categories`; with none, the country's overall top list. `country` (US default, 15 markets), `period` last30Day | last7Day | lastDay (or `month: "2026-09"`), `sortBy` revenue | views | revenueGrowth | adsRoas, `maxResultsPerSource` (minimum 25), `minRevenue`/`maxRevenue`, `minFollowers`/`maxFollowers`, `aiVideos` all | only | exclude, `addAnalytics` (paid, $0.04/row: units sold, GPM, CPA, duration).
+
+**Output fields we use**: `videoId`, `url`, `title` (the caption), `creatorUsername`, `publishedAt`, `revenue` (USD, for the period), `views`, `isAd` (also run as a Spark Ad; most selling affiliate videos are), `isAiVideo`, `sourceInput`. The last row is `type: "notice"` with the run's charge summary; per-input failures come back as rows with `error`. No duration without analytics. `videoId` matches the TikTok id, so `tiktok:<videoId>` lines up with `state/recreated.json`.
+
+Pricing (BRONZE): $0.0027 per video, $0.005 per run start; duplicates across inputs aren't charged. The run's `usageTotalUsd` doesn't include these events, so `find` estimates the cost from the row count.
 
 ## Apify: Instagram Reels (`apify/instagram-reel-scraper`)
 

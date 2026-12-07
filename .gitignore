@@ -18,3 +18,8 @@ data/
 *.wav
 
 .DS_Store
+archive/
+
+# agent-first skill output when run inside this repo
+remakes/
+finds/
