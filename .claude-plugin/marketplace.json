@@ -1,12 +1,12 @@
 {
   "name": "winning-video-recreator",
   "owner": { "name": "Michael Daigler" },
-  "description": "Claude Code skills for finding TikTok Shop videos that sell and remaking their format with AI.",
+  "description": "A Claude Code skill for remaking TikTok Shop videos' formats with AI.",
   "plugins": [
     {
       "name": "tiktok-shop-videos",
       "source": "./",
-      "description": "Find the TikTok Shop videos that sell, and copy a winning video's format with AI for the product it sells or your own."
+      "description": "Copy a TikTok Shop video's format with AI, for the product it sells or your own."
     }
   ]
 }
