@@ -1,6 +1,6 @@
 # winning-video-recreator: rules for Claude Code
 
-This repo is a Claude Code plugin with two skills and no project code. SPEC.md is the source of truth, README.md covers setup, and docs/ has the notes from building the old pipeline.
+This repo is a Claude Code plugin with one skill and no project code. SPEC.md is the source of truth, README.md covers setup, and docs/ has the notes from building the old pipeline.
 
 ## Hard rules
 
@@ -15,7 +15,7 @@ This repo is a Claude Code plugin with two skills and no project code. SPEC.md i
 
 ## Editing the skills
 
-- `skills/find-selling-videos/SKILL.md` and `skills/copy-video-format/SKILL.md`, with the copy skill's details in `skills/copy-video-format/references/`.
+- `skills/copy-video-format/SKILL.md`, with its details in `skills/copy-video-format/references/`. Finding videos isn't part of the plugin: the user picks them.
 - Keep each SKILL.md under 500 lines. Move detail into `references/`.
 - Write in plain short sentences with real lists. Check Actor inputs with the Apify MCP server's `fetch-actor-details` before naming fields.
 - Validate with `claude plugin validate .` and load the plugin locally with `claude --plugin-dir .`.

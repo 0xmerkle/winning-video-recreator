@@ -10,7 +10,7 @@ Running example: Nerdy Nuts. Original: @nerdynuts hands-only "you're not slime" 
 
 ## Gate results
 
-- Hook test: pass (v2, Michael's angle). Line 1's subject is the viewer ("You're promoting products on TikTok Shop…") and the cost is in it (more affiliates posting about the same products). Then the choice: make every idea from scratch, or copy what already sells and remake it with AI. The 323K spoon video moved to the bridge as the first proof.
+- Hook (v3, Michael's call): opens on the market, not the viewer. This breaks the script skill's "viewer is the subject of line 1" rule on purpose: scene setting with TikTok Shop's size, then the affiliate crowd, then "what if you didn't have to film every one yourself", then the pipeline. The 323K spoon video opens the bridge as the first proof. The hook now runs about 30 seconds read aloud, so trim the stats paragraph if it drags.
 - WHY test: pass. Highest-leverage step is ranking by sales instead of views (full paragraph). One-line WHYs on the forbidden-claims list and the opening frame.
 - Mirror test: pass. Hook: more affiliates crowding the same products, and you deciding what to film. Outro: as more affiliates crowd in, you're not guessing; the next video that sells shows up at the top of the ranking with your version ready.
 - Banned-pattern test: pass. No "if you want", no "today I'm going to show you", no roadmap, no third-person data reveal as line 1, no rote sign-off.
@@ -27,7 +27,9 @@ Running example: Nerdy Nuts. Original: @nerdynuts hands-only "you're not slime" 
 ## Script
 
 <!-- HOOK -->
-You're promoting products on TikTok Shop, and every month more brands start selling there and more affiliates show up posting about the exact same products. You can try to win on quality and come up with every video idea yourself, from scratch. Or you can find the videos that are already selling, copy the format, and remake it with AI. A pipeline built on Apify, TwelveLabs, and Claude Code does exactly that, so every video you post starts from a format that's already made sales. Here's how.
+TikTok Shop is one of the fastest-growing places to sell anything online. In the first half of this year it sold almost 12 billion dollars' worth of products in the US alone, about double the year before. And roughly three quarters of those sales came from affiliates: regular creators posting videos about products they don't make, and earning a commission every time someone buys. That's why every month there are more of them, all posting about the same products.
+
+So what if you could make videos for TikTok Shop without filming every single one yourself? You find the videos that are already selling a product, copy the format, and remake it with AI. Claude Code does exactly that, with Apify pulling the sales data and Seedance making the video, so every video you post starts from a format that's already made sales. Here's how.
 
 <!-- BRIDGE -->
 Take this one. Somebody filmed 10 seconds of a spoon lifting peanut butter out of a jar, and it's sitting at 323,000 views. No face, no voice, just a format, and a format is something AI can copy. The whole thing runs from Claude Code in one project folder. If you'd rather pull the sales data straight into your own AI agent, connect Apify MCP server and use the prompt in the description. It's worth seeing each step first, though, because that's what tells you what to ask for. Let's get into it.
@@ -73,6 +75,7 @@ So as more affiliates crowd into TikTok Shop, you're not guessing what to film. 
 
 ## Facts used (for the editor and fact-check)
 
+- Hook stats (checked 2026-12-08): US TikTok Shop GMV about 11.8B USD in H1 2026, up about 103% year over year (Momentum Works, repeated by several stat roundups, e.g. tokconnect.com/guides/tiktok-shop-statistics). Affiliate creators drove about 74% of US TikTok Shop revenue, Jan 1 to Jul 31 2026 (Kalodata estimate; MediaLabs says 75.8% for top sellers in Sep 2026). "One of the fastest-growing" is a soft claim; no source ranks it against Amazon or Shopify head to head. Put a source card on screen for the 12 billion and the three quarters.
 - Original: 323,700 views, 2,396 likes, 9.9 s single continuous close-up, hands only, no voice, POV caption (TwelveLabs breakdown, 2026-11-05).
 - Avalanche: about 79.5K sold on the listing; label text and forbidden claims from `config/products/nerdy-nuts-avalanche-peanut-butter-treat.json`.
 - Run spend: Apify 0.004, TwelveLabs 0.05, Claude 0.11, Sume 4.82 USD (two takes and stills): data and writing about 3%.

@@ -8,11 +8,11 @@ The slug is the brand and product name in lowercase with dashes, six words at mo
 
 1. Run `trakk/tiktok-shop-search-scraper` with `call-actor`:
    ```json
-   { "mode": "product_details", "productIds": ["<product ID or TikTok Shop link>"], "region": "US", "maxItems": 1, "includeReviews": false, "htmlReport": false }
+   { "scrapeType": "product", "productUrls": ["<TikTok Shop link, or the product ID as a string>"], "region": "US", "maxItems": 1, "includeReviews": false, "htmlReport": false }
    ```
-   It costs about 0.005 USD. The product ID is the 15 to 22 digit number at the end of a `shop.tiktok.com/.../pdp/...` link. If the input is rejected, read the input schema with `fetch-actor-details` and adjust.
+   It costs about 0.005 USD. The product ID is the 15 to 22 digit number at the end of a `shop.tiktok.com/.../pdp/...` link. The old `"mode": "product_details"` input no longer works: since December 2026 it falls through to the homepage feed and returns an unrelated product without an error. Always check that the row's `productId` matches the link before using it. If it doesn't, read the input schema with `fetch-actor-details` and adjust.
 2. Read the row with `get-dataset-items`. Use `title`, `sellerName`, `currentPrice`, `soldCount`, `inStockVariantNames`, `properties` (sometimes flattened as `properties.<name>`) and `fullImageUrls`.
-3. If no row comes back, the product is delisted or region-locked. Search the seller's current products (same Actor, the brand name as keyword, filtered to the seller) and let the user pick one with its sold count.
+3. If no row comes back, the product is delisted or region-locked. Search the seller's current products (same Actor, `"scrapeType": "search"` with the brand name in `keywords` and the seller in `sellers`) and let the user pick one with its sold count.
 4. Use "tap the orange cart" in the call to action.
 
 ## The user's own product
