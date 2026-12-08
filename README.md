@@ -26,7 +26,7 @@ Posting is manual. Nothing is ever posted automatically.
    ```
 4. Add the plugin in Claude Code:
    ```
-   /plugin marketplace add <owner>/winning-video-recreator
+   /plugin marketplace add 0xmerkle/winning-video-recreator
    /plugin install tiktok-shop-videos@winning-video-recreator
    ```
 5. Ask for what you want, for example "copy this TikTok for my product: <video URL> <product page>".

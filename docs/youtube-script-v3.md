@@ -57,7 +57,7 @@ Then the whole video comes out as one continuous take, and you add the caption i
 <!-- SETUP -->
 Setting it up takes three things. Connect Apify MCP server, which is how Claude gets the TikTok Shop data. Add your Sume API key, which is what renders the video. Then add the plugin in Claude Code with two commands, and both skills show up. The exact commands are in the description.
 
-[DESCRIPTION: Setup: 1) claude mcp add --transport http apify https://mcp.apify.com 2) export SUME_API_KEY=<your key> 3) /plugin marketplace add <owner>/winning-video-recreator 4) /plugin install tiktok-shop-videos@winning-video-recreator. Project: <repo URL>]
+[DESCRIPTION: Setup: 1) claude mcp add --transport http apify https://mcp.apify.com 2) export SUME_API_KEY=<your key> 3) /plugin marketplace add 0xmerkle/winning-video-recreator 4) /plugin install tiktok-shop-videos@winning-video-recreator. Project: https://github.com/0xmerkle/winning-video-recreator]
 
 <!-- AUTOMATION IDEA -->
 And because these are skills, not a fixed app, you can take them further. Keep a list of the products you promote, have your agent run the find skill every week, and have remakes of the new top sellers waiting for you. Keep yourself in that loop, though. TikTok has been cracking down on unoriginal, repetitive affiliate posts, so review every remake, check every claim against the listing, and add TikTok's AI-generated content label. Nothing here posts on its own.
